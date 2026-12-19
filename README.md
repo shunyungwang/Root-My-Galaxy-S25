@@ -96,6 +96,12 @@ device-tested.
 5. After granting Shizuku permission, the flow deploys assets, elevates
    privileges, loads the module, and opens the manager automatically.
 
+## System updates
+
+A firmware update usually changes the kernel build. For the files to provide,
+how to extract `boot.img`, and the data to regenerate, see
+[`docs/system-update.md`](docs/system-update.md).
+
 ## Build from source
 
 On Windows Git Bash:

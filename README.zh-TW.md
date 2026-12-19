@@ -89,6 +89,11 @@ Enforcing SELinux。ko-syms 表是四個模組 undefined symbols 的聯集加上
 4. 開啟 Root My Galaxy，選擇漏洞（98260 或 99491）與管理器，按「一鍵 Root」。
 5. 授權 Shizuku 後，流程會自動部署資產、提權、載入模組並開啟管理器。
 
+## 系統更新
+
+系統更新後核心版本通常會改變。要提供的檔案、如何從韌體包取出 `boot.img`，
+以及要重新產生的資料，請見 [`docs/system-update.zh-TW.md`](docs/system-update.zh-TW.md)。
+
 ## 從原始碼建置
 
 在 Windows Git Bash 執行：
