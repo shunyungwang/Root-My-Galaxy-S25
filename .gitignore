@@ -1,0 +1,15 @@
+# Build outputs and local signing data
+/.build/
+/dist/*
+/app/prebuilt/
+/app/assets/magicroot
+*.apk
+*.idsig
+*.keystore
+*.log
+__pycache__/
+*.pyc
+*.o
+
+# Ship the signed release APK in the repository.
+!/dist/RootMyGalaxy-S25-v1.0.apk

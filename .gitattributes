@@ -1,0 +1,9 @@
+# Keep scripts and docs LF across platforms; mark binary assets.
+* text=auto eol=lf
+*.png binary
+*.apk binary
+*.jar binary
+*.so binary
+*.ko binary
+app/assets/ksud-* binary
+app/assets/cve-2026-98260-app.so binary

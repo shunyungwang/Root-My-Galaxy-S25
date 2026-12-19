@@ -1,0 +1,19 @@
+0575441098b11ab8d36112696b7d3d3a4b4f2c4a54c8ecb113c14062dd510bb0 *boot.img
+kernel_release=6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k
+author=Shunyung Wang
+profile_source=S25 boot.img (Android boot image v4, kernel body at offset 0x1000, kallsyms + BTF + disassembly)
+timer_site=0xffffffc080196acc
+task_site=0xffffffc0800acc74
+cred_low21=0xe49c8
+selinux_state=0xffffffc0825a0810
+root_user=0xffffffc08235f220
+init_user_ns=0xffffffc08235ef90
+init_groups=0xffffffc082360780
+init_ucounts=0xffffffc082360d18
+cred_size=0xb8
+cred_uid_offset=0x8
+cred_cap_effective_offset=0x40
+k_itimer_size=0x108
+k_itimer_rb_offset=0x78
+task_size=0x12c0
+task_cred_offset=0x820
