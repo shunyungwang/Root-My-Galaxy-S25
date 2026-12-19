@@ -41,23 +41,32 @@
 
 ### 2. 編譯模組（99491 用）
 
-1. 用 `ghcr.io/ylarod/ddk-min:android15-6.6-20260828` 容器。
-2. 在容器內把 `include/generated/utsrelease.h` 與
-   `include/config/kernel.release` 改成目標 release
-   `6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k`。
-3. 設定 `CONFIG_KSU=m`、`CONFIG_KSU_SAMSUNG_KDP=y`、
-   `CONFIG_KSU_SAMSUNG_RKP=y`、`CONFIG_KSU_SAMSUNG_DEFEX=y`，
-   用 clang 編譯。
-4. 確認 vermagic 等於目標 release，並記下 SHA-256。
-5. 複製到 `app/assets/99491_module_ksuXYZ.ko`。
+在已套好 patch 的來源目錄執行：
+
+```bash
+bash scripts/build_ksu.sh module --src <KSU 來源目錄> --flavor ksuXYZ
+```
+
+腳本會用 Docker DDK 容器（`ghcr.io/ylarod/ddk-min:android15-6.6-20260828`）編譯，
+自動把容器內的 release 改成
+`6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k`，設定
+`CONFIG_KSU=m`、`CONFIG_KSU_SAMSUNG_KDP=y`、
+`CONFIG_KSU_SAMSUNG_RKP=y`、`CONFIG_KSU_SAMSUNG_DEFEX=y`，
+確認 vermagic 後輸出到 `app/assets/99491_module_ksuXYZ.ko`，並印出 SHA-256。
+可用 `--release`、`--image`、`--out` 覆寫預設值。
 
 ### 3. 編譯 98260 用 `ksud`
 
-1. 用 Rust 以 `aarch64-linux-android` 編譯 `ksud`：
-   `cargo build --release --locked --target aarch64-linux-android -p ksud`。
-2. 需要設定 `LIBCLANG_PATH` 指向 NDK 的 `bin`，否則 bindgen 會失敗。
-3. 確認 `ksud --version` 是新版本，記下 SHA-256。
-4. 複製到 `app/assets/ksud-<flavor>-pa3q-S9380ZHSFDZL1-kdp`。
+在已套好 patch 的來源目錄執行：
+
+```bash
+bash scripts/build_ksu.sh ksud --src <KSU 來源目錄> --flavor ksuXYZ
+```
+
+腳本會用 Rust 以 `aarch64-linux-android` 編譯 `ksud`，自動設定
+`LIBCLANG_PATH` 指向 NDK 的 `bin`，並輸出到
+`app/assets/ksud-<flavor>-pa3q-S9380ZHSFDZL1-kdp`，再印出 SHA-256。
+建置後請用 `strings` 或版本資訊確認是新版本。
 
 ### 4. 更新 99491 模組白名單
 
@@ -68,19 +77,32 @@
 
 ### 5. 更新 99491 符號表
 
-1. 用 `llvm-nm -u` 列出新模組的 undefined symbols。
-2. 和 `app/assets/99491-profiles/S9380ZHSFDZL1.ko-syms.txt` 比對。
-3. 缺少的符號從 `S25/symbols.json` 取得位址後補上，不要重複。
-4. 更新檔頭的 symbol_count 與版本註解。
+把新模組放進 `app/assets/` 後執行：
+
+```bash
+python scripts/update_ko_syms.py --check   # 只檢查，不修改
+python scripts/update_ko_syms.py           # 自動補上缺少的符號
+```
+
+腳本會讀取所有 `app/assets/99491_module_*.ko` 與
+`app/assets/99491_ksu_module_6.6.bin` 的 undefined symbols，缺少的符號從
+`S25/symbols.json` 取得位址後補上，排序並更新 `symbol_count`。
+`symbols.json` 找不到的符號會報錯，不會默默跳過。
+檔案路徑可用 `--symbols` 指定；`--syms` 可指定其他符號表檔案。
 
 ### 6. 重新編譯 `s26u_99491`
 
-1. 把 `app/native/ko_patch.c` 的 `main` 改名後和新原始碼一起用 NDK clang 編譯。
-2. 編譯 `poc/99491/src/exp.c`、`hold.c`、`endgame_s26u.c` 和改名後的
-   ko_patch 檔，flags：
-   `-O2 -g0 -fPIE -pie -static -pthread`。
-3. 用 `llvm-strip` 去符號。
-4. 覆蓋 `app/assets/s26u_99491`，確認 binary 內有新模組的 SHA-256 字串。
+在 `S25/CVE-2026-98260-root` 目錄執行：
+
+```bash
+bash scripts/rebuild_s26u.sh
+```
+
+腳本會把 `app/native/ko_patch.c` 的 `main` 改名，用 NDK clang 編譯
+`poc/99491/src` 的三個檔案和 ko_patch，flags 為
+`-O2 -g0 -fPIE -pie -static -pthread`，再用 `llvm-strip` 去符號，覆蓋
+`app/assets/s26u_99491` 並印出 SHA-256。
+可用 `POC_DIR`、`KO_PATCH`、`ANDROID_NDK_HOME` 指定路徑，或用 `--out` 輸出到別處。
 
 ### 7. 改 App（`MainActivity.java`）
 
@@ -112,18 +134,32 @@
 1. `README.md`、`README.zh-TW.md`：支援清單、模組清單、注意事項
    （未實機驗證的要明說）。
 2. `THIRD_PARTY_NOTICES.md`：新增模組和 `ksud` 的授權與來源說明。
-3. 執行 `bash build_apk.sh`。
-4. 更新 README 的 APK SHA-256。
-5. 確認 APK 內含新資產、套件與版本沒變。
+3. 執行 `bash scripts/release_apk.sh`。它會建置 APK、用
+   `scripts/sync_apk_sha.py` 更新兩份 README 的 APK SHA-256，再執行完整檢查。
 
 ### 10. 檢查
 
 ```bash
-sh -n app/assets/run.sh
-sh -n app/assets/run_99491.sh
-# 確認 APK 內有新檔案：
-unzip -l dist/RootMyGalaxy-S25-v1.0.apk | grep ksuXYZ
+python scripts/check_consistency.py                 # 全部檢查
+python scripts/check_consistency.py --skip-apk      # 不檢查 APK 內容
+python scripts/check_consistency.py --ksu-src <乾淨 KSU 來源> \
+    --patch <patch 檔>                              # 另外確認 patch 可套用
 ```
+
+檢查項目：
+
+- 98260／99491 管理器選單、陣列、flavor 與套件別名是否一致。
+- `isFlavorPkg`、`installedPkgForFlavor`、`resolve99491Manager`、
+  `selectedFlavor` 是否都有對應 flavor。
+- `run.sh` 的 `KSUD_ASSET` 檔案存在，`deployNames()` 有部署。
+- `run_99491.sh` 的必要檔案存在，flavor 對應的模組存在且有被選到。
+- 每個模組的 SHA-256 都在 `endgame_s26u.c` 白名單，且 `s26u_99491`
+  內含該 hash 字串。
+- `ko-syms` 沒有重複、數量正確、release 與 profile 一致、涵蓋所有模組的
+  undefined symbols。
+- `sh -n` 檢查所有腳本語法。
+- APK 內每個 `app/assets` 檔案都存在且內容相同，兩份 README 的 APK
+  SHA-256 與 `dist/` 的 APK 一致。
 
 最後在實機測試兩個漏洞；沒測試就在文件寫「尚未實機驗證」。
 

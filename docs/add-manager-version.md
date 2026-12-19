@@ -43,24 +43,32 @@ new flavor is `ksuXYZ`. Both the 98260 and 99491 exploits must offer it.
 
 ### 2.2 Build the module (for 99491)
 
-1. Use the `ghcr.io/ylarod/ddk-min:android15-6.6-20260828` container.
-2. Inside the container, change `include/generated/utsrelease.h` and
-   `include/config/kernel.release` to the target release
-   `6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k`.
-3. Set `CONFIG_KSU=m`, `CONFIG_KSU_SAMSUNG_KDP=y`,
-   `CONFIG_KSU_SAMSUNG_RKP=y` and `CONFIG_KSU_SAMSUNG_DEFEX=y`. Build with
-   clang.
-4. Confirm that vermagic equals the target release. Record the SHA-256.
-5. Copy the module to `app/assets/99491_module_ksuXYZ.ko`.
+In the patched source tree, run:
+
+```bash
+bash scripts/build_ksu.sh module --src <patched KSU tree> --flavor ksuXYZ
+```
+
+The script builds in the Docker DDK container
+(`ghcr.io/ylarod/ddk-min:android15-6.6-20260828`). It changes the release to
+`6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k` inside the container,
+sets `CONFIG_KSU=m`, `CONFIG_KSU_SAMSUNG_KDP=y`,
+`CONFIG_KSU_SAMSUNG_RKP=y` and `CONFIG_KSU_SAMSUNG_DEFEX=y`, checks the
+vermagic, writes `app/assets/99491_module_ksuXYZ.ko`, and prints the SHA-256.
+Use `--release`, `--image` or `--out` to change the defaults.
 
 ### 2.3 Build `ksud` (for 98260)
 
-1. Build `ksud` for `aarch64-linux-android` with Rust:
-   `cargo build --release --locked --target aarch64-linux-android -p ksud`.
-2. Set `LIBCLANG_PATH` to the `bin` folder of the NDK. Without it, bindgen
-   fails.
-3. Confirm `ksud --version` shows the new version. Record the SHA-256.
-4. Copy it to `app/assets/ksud-<flavor>-pa3q-S9380ZHSFDZL1-kdp`.
+In the patched source tree, run:
+
+```bash
+bash scripts/build_ksu.sh ksud --src <patched KSU tree> --flavor ksuXYZ
+```
+
+The script builds `ksud` for `aarch64-linux-android` with Rust. It sets
+`LIBCLANG_PATH` to the `bin` folder of the NDK and writes
+`app/assets/ksud-<flavor>-pa3q-S9380ZHSFDZL1-kdp`. It prints the SHA-256.
+After the build, confirm the new version with `strings` or version output.
 
 ### 2.4 Update the 99491 module whitelist
 
@@ -71,23 +79,34 @@ new flavor is `ksuXYZ`. Both the 98260 and 99491 exploits must offer it.
 
 ### 2.5 Update the 99491 symbol table
 
-1. Use `llvm-nm -u` to list the undefined symbols of the new module.
-2. Compare them with
-   `app/assets/99491-profiles/S9380ZHSFDZL1.ko-syms.txt`.
-3. For each missing symbol, take the address from `S25/symbols.json` and add
-   it. Do not add duplicates.
-4. Update the `symbol_count` and version comment at the top of the file.
+After you add the new module to `app/assets/`, run:
+
+```bash
+python scripts/update_ko_syms.py --check   # check only, do not write
+python scripts/update_ko_syms.py           # add missing symbols
+```
+
+The script reads the undefined symbols of every
+`app/assets/99491_module_*.ko` and `app/assets/99491_ksu_module_6.6.bin`.
+For each missing symbol, it takes the address from `S25/symbols.json`, adds
+the entry, sorts the table and updates `symbol_count`. A symbol that is not
+in `symbols.json` is an error. Use `--symbols` to set another JSON file
+and `--syms` to set another ko-syms file.
 
 ### 2.6 Rebuild `s26u_99491`
 
-1. Rename `main` in `app/native/ko_patch.c`, then compile it with the new
-   source files, using NDK clang.
-2. Compile `poc/99491/src/exp.c`, `hold.c`, `endgame_s26u.c` and the renamed
-   ko_patch file with these flags:
-   `-O2 -g0 -fPIE -pie -static -pthread`.
-3. Strip symbols with `llvm-strip`.
-4. Replace `app/assets/s26u_99491`. Confirm that the binary contains the new
-   module SHA-256 string.
+In `S25/CVE-2026-98260-root`, run:
+
+```bash
+bash scripts/rebuild_s26u.sh
+```
+
+The script renames `main` in `app/native/ko_patch.c`, compiles the three files
+in `poc/99491/src` and the ko_patch file with NDK clang (flags
+`-O2 -g0 -fPIE -pie -static -pthread`), strips symbols with `llvm-strip`,
+replaces `app/assets/s26u_99491`, and prints the SHA-256.
+Use `POC_DIR`, `KO_PATCH` or `ANDROID_NDK_HOME` to change the paths, or `--out`
+to write to another file.
 
 ### 2.7 Change the app (`MainActivity.java`)
 
@@ -122,19 +141,35 @@ Check and add each item:
    module list. If you did not test it on a device, say so.
 2. `THIRD_PARTY_NOTICES.md`: add the license and source of the new module and
    `ksud`.
-3. Run `bash build_apk.sh`.
-4. Update the APK SHA-256 in the README files.
-5. Confirm that the APK contains the new assets and that the package name and
-   version did not change.
+3. Run `bash scripts/release_apk.sh`. It builds the APK, updates the APK
+   SHA-256 in both README files with `scripts/sync_apk_sha.py`, and runs all
+   checks.
 
 ### 2.10 Check
 
 ```bash
-sh -n app/assets/run.sh
-sh -n app/assets/run_99491.sh
-# Confirm that the APK contains the new files:
-unzip -l dist/RootMyGalaxy-S25-v1.0.apk | grep ksuXYZ
+python scripts/check_consistency.py                 # all checks
+python scripts/check_consistency.py --skip-apk      # skip APK contents
+python scripts/check_consistency.py --ksu-src <clean KSU tree> \
+    --patch <patch file>                            # also check the patch applies
 ```
+
+The checker verifies:
+
+- The 98260 and 99491 manager menus, arrays, flavors and package aliases
+  agree.
+- `isFlavorPkg`, `installedPkgForFlavor`, `resolve99491Manager` and
+  `selectedFlavor` handle every flavor.
+- Every `KSUD_ASSET` in `run.sh` exists and is deployed by `deployNames()`.
+- Every required file in `run_99491.sh` exists, and every flavor maps to an
+  existing module and can be selected.
+- Every module SHA-256 is in the `endgame_s26u.c` whitelist, and the
+  `s26u_99491` binary contains that hash string.
+- `ko-syms` has no duplicates, has the right count, matches the profile
+  release, and covers all module undefined symbols.
+- `sh -n` passes for every script.
+- Every file in `app/assets` is in the APK with the same content, and both
+  README files list the SHA-256 of the APK in `dist/`.
 
 Test both exploits on a real device. If you did not test, write
 "not device-tested" in the docs.
