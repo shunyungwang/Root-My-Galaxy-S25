@@ -1,8 +1,8 @@
 # format: 1
 # kernel_release: 6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k
-# symbol_count: 266
+# symbol_count: 269
 # note: union of undefined symbols for the OneSU android15-6.6 module and the
-#   Root My Galaxy S9380 kdp KernelSU v3.3.1 / KernelSU-Next v3.4.2 / ReSukiSU v4.2.0-rc3
+#   Root My Galaxy S9380 kdp KernelSU v3.3.1/v3.3.2 / KernelSU-Next v3.4.2 / ReSukiSU v4.2.0-rc3
 #   android15-6.6 modules, plus init_cred for the ReSukiSU track_throne patch;
 #   link-time VAs from S9380 boot.img (S25/symbols.json); ko_patch adds the boot slide
 ___ratelimit ffffffc081141884
@@ -53,6 +53,7 @@ aarch64_insn_write ffffffc08116a944
 abort_creds ffffffc0800e48dc
 alloc_uid ffffffc0800c2dbc
 alt_cb_patch_nops ffffffc081159fb4
+anon_inode_getfd ffffffc0804377d4
 anon_inode_getfile ffffffc0804375d8
 anon_inode_getfile_secure ffffffc0804377b0
 arm64_use_ng_mappings ffffffc082559870
@@ -112,6 +113,7 @@ fput ffffffc0803d0d20
 free_uid ffffffc0800c2c88
 fsnotify_add_mark ffffffc0804321cc
 fsnotify_alloc_group ffffffc080430d54
+fsnotify_destroy_group ffffffc080430a54
 fsnotify_destroy_mark ffffffc080431ae0
 fsnotify_init_mark ffffffc0804328dc
 fsnotify_put_group ffffffc080430b64
@@ -176,6 +178,7 @@ module_alloc ffffffc08002f8d8
 module_put ffffffc08017953c
 mutex_lock ffffffc081161018
 mutex_lock_interruptible ffffffc0811615b4
+mutex_trylock ffffffc0811614a8
 mutex_unlock ffffffc081161114
 noop_llseek ffffffc0803cc058
 ns_get_path ffffffc080420a04

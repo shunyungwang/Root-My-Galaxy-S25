@@ -6,7 +6,7 @@
 支援兩種漏洞：CVE-2026-98260（Linux kernel POSIX CPU timer use-after-free），
 使用 Root My Galaxy SamTimer payload 與配對 `ksud` 資產；以及
 CVE-2026-99491（Wacom HID use-after-free），依管理器使用對應的
-android15-6.6 模組（OneSU、KernelSU、KernelSU-Next 或 BakaSU／ReSukiSU）。
+android15-6.6 模組（OneSU、KernelSU v3.3.1／v3.3.2、KernelSU-Next 或 BakaSU／ReSukiSU）。
 流程完成後自動開啟所選管理器。
 
 ## 支援核心
@@ -37,7 +37,7 @@ android15-6.6 模組（OneSU、KernelSU、KernelSU-Next 或 BakaSU／ReSukiSU）
 
 已簽章 APK：`dist/RootMyGalaxy-S25-v1.0.apk`（已包含在本倉庫）
 
-SHA-256：`758f99c0b732733cb76b1f4c52cfc5650abdcea6b63f84401bc71671d36b0334`
+SHA-256：`e4c3b7c4c8b085f592eb36e68c6b0bc8b995d1c9c5844590429fac45d6a0bd8c`
 
 - 套件：`com.shunyung.rootmygalaxy.s25`
 - 應用程式名稱：`Root My Galaxy`（版本 1.0）
@@ -51,13 +51,14 @@ App 內建漏洞選單（CVE-2026-98260 / CVE-2026-99491），管理器選單會
 漏洞調整：
 
 - CVE-2026-98260：可自動偵測或選擇配對管理器：
-  - KernelSU v3.3.1（`me.weishu.kernelsu`、`.pr`）
+  - KernelSU v3.3.1／v3.3.2（`me.weishu.kernelsu`、`.pr`）
   - KernelSU Next v3.4.2（`com.rifsxd.ksunext`、`.pr`）
   - BakaSU / ReSukiSU v4.2.0-rc3（`com.resukisu.resukisu`、`.pr`、`org.bakasu.bakasu`）
-- CVE-2026-99491：可自動偵測或選擇四種支援的管理器：
+- CVE-2026-99491：可自動偵測或選擇下列支援的管理器：
   - OneSU v3.3.1（`me.weishu.kernelsu`、`.pr`；versionName `samsung-v3.3.1*`
     或 versionCode 32795）
   - KernelSU v3.3.1（`me.weishu.kernelsu`、`.pr`）
+  - KernelSU v3.3.2（`me.weishu.kernelsu`、`.pr`）
   - KernelSU Next v3.4.2（`com.rifsxd.ksunext`、`.pr`）
   - BakaSU / ReSukiSU v4.2.0-rc3（`com.resukisu.resukisu`、`.pr`、`org.bakasu.bakasu`）
 
@@ -71,19 +72,19 @@ Root My Galaxy 提供的配對 `ksud` 資產。
 CVE-2026-99491 會部署 `s26u_99491`、S9380 剖面與符號表
 （`99491-profiles/S9380ZHSFDZL1.*`）、固定的 OneSU
 `99491_ksu_module_6.6.bin`，以及 Root My Galaxy 的 S9380 kdp android15-6.6
-模組：KernelSU v3.3.1、KernelSU-Next v3.4.2、BakaSU／ReSukiSU v4.2.0-rc3
-（`99491_module_ksu.ko`、`99491_module_ksun.ko`、`99491_module_rsksu.ko`）。
+模組：KernelSU v3.3.1／v3.3.2、KernelSU-Next v3.4.2、BakaSU／ReSukiSU v4.2.0-rc3
+（`99491_module_ksu.ko`、`99491_module_ksu332.ko`、`99491_module_ksun.ko`、`99491_module_rsksu.ko`）。
 Wacom HID UAF 漏洞會依所選管理器打補丁載入對應模組（`allow_shell=1`）、
 取得 root，以管理器 `libksud.so` 執行 `late-load` 使用者空間流程，最後恢復
-Enforcing SELinux。ko-syms 表是四個模組 undefined symbols 的聯集加上
+Enforcing SELinux。ko-syms 表是五個模組 undefined symbols 的聯集加上
 `init_cred`；ReSukiSU 會把 `do_track_throne` 內的 `ksu_cred` 載入改成
-`init_cred`，讓管理器掃描能冊封管理器。三種新增的非 OneSU 99491 管理器配對
-尚未實機驗證。
+`init_cred`，讓管理器掃描能冊封管理器。非 OneSU 的 99491 管理器配對（包含
+KernelSU v3.3.2）尚未實機驗證。
 
 ## 使用方式
 
 1. 安裝並啟動 Shizuku（ADB 或無線偵錯授權）。
-2. 安裝支援的 SU 管理器 APK（99491 可用 OneSU v3.3.1、KernelSU v3.3.1、
+2. 安裝支援的 SU 管理器 APK（99491 可用 OneSU v3.3.1、KernelSU v3.3.1／v3.3.2、
    KernelSU-Next v3.4.2、BakaSU／ReSukiSU v4.2.0-rc3）。
 3. 安裝 `RootMyGalaxy-S25-v1.0.apk`。
 4. 開啟 Root My Galaxy，選擇漏洞（98260 或 99491）與管理器，按「一鍵 Root」。
@@ -93,6 +94,7 @@ Enforcing SELinux。ko-syms 表是四個模組 undefined symbols 的聯集加上
 
 系統更新後核心版本通常會改變。要提供的檔案、如何從韌體包取出 `boot.img`，
 以及要重新產生的資料，請見 [`docs/system-update.zh-TW.md`](docs/system-update.zh-TW.md)。
+要加入新管理器或新版本，請見 [`docs/add-manager-version.zh-TW.md`](docs/add-manager-version.zh-TW.md)（[English](docs/add-manager-version.md)）。
 
 ## 從原始碼建置
 

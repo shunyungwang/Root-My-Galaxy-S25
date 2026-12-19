@@ -2,7 +2,7 @@
 # CVE-2026-99491 (Wacom HID UAF) runner for Root My Galaxy.
 # Supports the same manager versions as 98260:
 #   - OneSU v3.3.1 (me.weishu.kernelsu, samsung-v3.3.1 / versionCode 32795)
-#   - KernelSU v3.3.1 (me.weishu.kernelsu)
+#   - KernelSU v3.3.1 / v3.3.2 (me.weishu.kernelsu)
 #   - KernelSU-Next v3.4.2 (com.rifsxd.ksunext)
 #   - BakaSU / ReSukiSU v4.2.0-rc3 (com.resukisu.resukisu / org.bakasu.bakasu)
 # Each non-OneSU manager uses the Root My Galaxy S9380 kdp android15-6.6
@@ -19,7 +19,7 @@ log "[*] uname=$(uname -r)"
 log "[*] uid=$(id -u) ctx=$(cat /proc/self/attr/current 2>/dev/null || echo unknown)"
 
 for f in s26u_99491 99491_ksu_module_6.6.bin \
-        99491_module_ksu.ko 99491_module_ksun.ko 99491_module_rsksu.ko \
+        99491_module_ksu.ko 99491_module_ksu332.ko 99491_module_ksun.ko 99491_module_rsksu.ko \
         99491-profiles/S9380ZHSFDZL1.profile \
         99491-profiles/S9380ZHSFDZL1.ko-syms.txt; do
     if [ ! -f "$D/$f" ]; then
@@ -76,6 +76,8 @@ for p in $CANDIDATES; do
                 flavor=onesu
             elif [ "$mv" = "3.3.1" ]; then
                 flavor=ksu
+            elif [ "$mv" = "3.3.2" ]; then
+                flavor=ksu332
             fi ;;
         com.rifsxd.ksunext|com.rifsxd.ksunext.pr)
             if [ "$mv" = "3.4.2" ]; then flavor=ksun; fi ;;
@@ -105,9 +107,9 @@ if [ "$SELECTED" != 1 ]; then
         log "[ksu] manager check: $LAST_REASON"
     fi
     if [ "$REQ_MGR" = "auto" ] || [ -z "$REQ_MGR" ]; then
-        log "FAIL=no_supported_manager (install OneSU v3.3.1, KernelSU v3.3.1, KernelSU-Next v3.4.2, or BakaSU/ReSukiSU v4.2.0-rc3)"
+        log "FAIL=no_supported_manager (install OneSU v3.3.1, KernelSU v3.3.1/v3.3.2, KernelSU-Next v3.4.2, or BakaSU/ReSukiSU v4.2.0-rc3)"
     else
-        log "FAIL=unsupported_manager (need OneSU v3.3.1, KernelSU v3.3.1, KernelSU-Next v3.4.2, or BakaSU/ReSukiSU v4.2.0-rc3 for $REQ_MGR)"
+        log "FAIL=unsupported_manager (need OneSU v3.3.1, KernelSU v3.3.1/v3.3.2, KernelSU-Next v3.4.2, or BakaSU/ReSukiSU v4.2.0-rc3 for $REQ_MGR)"
     fi
     exit 1
 fi
@@ -115,6 +117,7 @@ fi
 case "$MGR_FLAVOR" in
     onesu) MODULE="$D/99491_ksu_module_6.6.bin" ;;
     ksu)   MODULE="$D/99491_module_ksu.ko" ;;
+    ksu332) MODULE="$D/99491_module_ksu332.ko" ;;
     ksun)  MODULE="$D/99491_module_ksun.ko" ;;
     rsksu) MODULE="$D/99491_module_rsksu.ko" ;;
     *)

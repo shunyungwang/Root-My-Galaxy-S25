@@ -87,11 +87,13 @@ public class MainActivity extends Activity {
     private static final String[] MANAGER_NAMES = {
             "",
             "KernelSU v3.3.1",
+            "KernelSU v3.3.2",
             "KernelSU Next v3.4.2",
             "BakaSU / ReSukiSU v4.2.0-rc3",
     };
     private static final String[] MANAGER_PKGS = {
             "auto",
+            "me.weishu.kernelsu",
             "me.weishu.kernelsu",
             "com.rifsxd.ksunext",
             "com.resukisu.resukisu",
@@ -113,6 +115,7 @@ public class MainActivity extends Activity {
             "",
             "OneSU v3.3.1",
             "KernelSU v3.3.1",
+            "KernelSU v3.3.2",
             "KernelSU Next v3.4.2",
             "BakaSU / ReSukiSU v4.2.0-rc3",
     };
@@ -120,11 +123,12 @@ public class MainActivity extends Activity {
             "auto",
             "me.weishu.kernelsu",
             "me.weishu.kernelsu",
+            "me.weishu.kernelsu",
             "com.rifsxd.ksunext",
             "com.resukisu.resukisu",
     };
     private static final String[] FLAVORS_99491 = {
-            "auto", "onesu", "ksu", "ksun", "rsksu",
+            "auto", "onesu", "ksu", "ksu332", "ksun", "rsksu",
     };
     private static final int REQ_SHIZUKU = 1001;
     private static final int MAX_UI_LINES = 600;
@@ -658,7 +662,7 @@ public class MainActivity extends Activity {
             String extra = "";
             if (position == 1)
                 extra = zh() ? "（OneSU 版）" : " (OneSU build)";
-            else if (position == 2)
+            else if (position == 2 || position == 3)
                 extra = zh() ? "（官方版）" : " (official)";
             return MANAGER_NAMES_99491[position] + "  ·  " + MANAGER_PKGS_99491[position] + extra;
         }
@@ -684,14 +688,14 @@ public class MainActivity extends Activity {
                         + TARGET_KERNEL + "\n\n"
                         + "CVE-2026-98260 — Linux kernel POSIX CPU timer use-after-free.\n"
                         + "CVE-2026-99491 — Wacom HID use-after-free.\n\n"
-                        + t("98260 管理器：KernelSU v3.3.1、KernelSU Next v3.4.2、"
+                        + t("98260 管理器：KernelSU v3.3.1／v3.3.2、KernelSU Next v3.4.2、"
                                 + "BakaSU／ReSukiSU v4.2.0-rc3。\n"
-                                + "99491 管理器：OneSU v3.3.1、KernelSU v3.3.1、KernelSU Next v3.4.2、"
+                                + "99491 管理器：OneSU v3.3.1、KernelSU v3.3.1／v3.3.2、KernelSU Next v3.4.2、"
                                 + "BakaSU／ReSukiSU v4.2.0-rc3。\n\n"
                                 + "僅供在自己的裝置上測試與研究。",
-                        "98260 managers: KernelSU v3.3.1, KernelSU Next v3.4.2, "
+                        "98260 managers: KernelSU v3.3.1/v3.3.2, KernelSU Next v3.4.2, "
                                 + "BakaSU/ReSukiSU v4.2.0-rc3.\n"
-                                + "99491 managers: OneSU v3.3.1, KernelSU v3.3.1, KernelSU Next v3.4.2, "
+                                + "99491 managers: OneSU v3.3.1, KernelSU v3.3.1/v3.3.2, KernelSU Next v3.4.2, "
                                 + "BakaSU/ReSukiSU v4.2.0-rc3.\n\n"
                                 + "For testing and research on devices you own."))
                 .setPositiveButton(t("關閉", "Close"), null)
@@ -1032,8 +1036,8 @@ public class MainActivity extends Activity {
         if (is99491()) {
             String mgr = resolve99491Manager();
             if (mgr == null) {
-                log(t("CVE-2026-99491 需要下列其中一種管理器：OneSU v3.3.1、KernelSU v3.3.1、KernelSU-Next v3.4.2、BakaSU／ReSukiSU v4.2.0-rc3",
-                        "CVE-2026-99491 needs one of: OneSU v3.3.1, KernelSU v3.3.1, KernelSU-Next v3.4.2, BakaSU/ReSukiSU v4.2.0-rc3"));
+                log(t("CVE-2026-99491 需要下列其中一種管理器：OneSU v3.3.1、KernelSU v3.3.1／v3.3.2、KernelSU-Next v3.4.2、BakaSU／ReSukiSU v4.2.0-rc3",
+                        "CVE-2026-99491 needs one of: OneSU v3.3.1, KernelSU v3.3.1/v3.3.2, KernelSU-Next v3.4.2, BakaSU/ReSukiSU v4.2.0-rc3"));
                 String v = managerVersion("me.weishu.kernelsu");
                 if (v != null)
                     log(t("目前 me.weishu.kernelsu 版本：", "Installed me.weishu.kernelsu version: ") + v);
@@ -1239,6 +1243,8 @@ public class MainActivity extends Activity {
                     return onesu;
                 case "ksu":
                     return !onesu && mv.equals("3.3.1");
+                case "ksu332":
+                    return !onesu && mv.equals("3.3.2");
                 case "ksun":
                     return mv.equals("3.4.2");
                 case "rsksu":
@@ -1256,6 +1262,7 @@ public class MainActivity extends Activity {
         switch (flavor) {
             case "onesu":
             case "ksu":
+            case "ksu332":
                 pkgs = new String[]{"me.weishu.kernelsu", "me.weishu.kernelsu.pr"};
                 break;
             case "ksun":
@@ -1280,7 +1287,7 @@ public class MainActivity extends Activity {
         String flavor = selectedFlavor99491();
         if (!"auto".equals(flavor))
             return installedPkgForFlavor(flavor);
-        for (String f : new String[]{"onesu", "ksu", "ksun", "rsksu"}) {
+        for (String f : new String[]{"onesu", "ksu332", "ksu", "ksun", "rsksu"}) {
             String pkg = installedPkgForFlavor(f);
             if (pkg != null)
                 return pkg;
@@ -1473,6 +1480,7 @@ public class MainActivity extends Activity {
             names.add("s26u_99491");
             names.add("99491_ksu_module_6.6.bin");
             names.add("99491_module_ksu.ko");
+            names.add("99491_module_ksu332.ko");
             names.add("99491_module_ksun.ko");
             names.add("99491_module_rsksu.ko");
             names.add("99491-profiles/S9380ZHSFDZL1.profile");
@@ -1480,8 +1488,12 @@ public class MainActivity extends Activity {
         } else {
             names.add("cve-2026-98260-app.so");
             String flavor = selectedFlavor();
-            if (!flavor.isEmpty())
+            if ("ksu".equals(flavor)) {
+                names.add("ksud-ksu-pa3q-S9380ZHSFDZL1-kdp");
+                names.add("ksud-ksu332-pa3q-S9380ZHSFDZL1-kdp");
+            } else if (!flavor.isEmpty()) {
                 names.add("ksud-" + flavor + "-pa3q-S9380ZHSFDZL1-kdp");
+            }
         }
         java.util.Collections.sort(names);
         return names.toArray(new String[0]);

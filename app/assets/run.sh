@@ -121,30 +121,37 @@ MGR_VER=$(dumpsys package "$MGR" 2>/dev/null | sed -n 's/.*versionName=//p' | he
 # Map the manager to a published Root My Galaxy paired ksud and require the
 # exact paired manager version.
 PAIRED_VER=""
+KSUD_ASSET=""
+MV=$(printf '%s' "$MGR_VER" | sed 's/^[vV]//')
 case "$MGR" in
     me.weishu.kernelsu|me.weishu.kernelsu.pr)
         FLAVOR=ksu
-        PAIRED_VER=3.3.1 ;;
+        case "$MV" in
+            3.3.1) PAIRED_VER=3.3.1
+                   KSUD_ASSET="ksud-ksu-pa3q-S9380ZHSFDZL1-kdp" ;;
+            3.3.2) PAIRED_VER=3.3.2
+                   KSUD_ASSET="ksud-ksu332-pa3q-S9380ZHSFDZL1-kdp" ;;
+            *)     PAIRED_VER="3.3.1 or 3.3.2" ;;
+        esac ;;
     com.rifsxd.ksunext|com.rifsxd.ksunext.pr)
         FLAVOR=ksun
-        PAIRED_VER=3.4.2 ;;
+        PAIRED_VER=3.4.2
+        KSUD_ASSET="ksud-ksun-pa3q-S9380ZHSFDZL1-kdp" ;;
     com.resukisu.resukisu|com.resukisu.resukisu.pr|org.bakasu.bakasu)
         FLAVOR=rsksu
-        PAIRED_VER=4.2.0-rc3 ;;
+        PAIRED_VER=4.2.0-rc3
+        KSUD_ASSET="ksud-rsksu-pa3q-S9380ZHSFDZL1-kdp" ;;
     *)
         echo "[umh] manager $MGR is not in the Root My Galaxy paired list"
-        echo "FAIL=unsupported_manager (install KernelSU v3.3.1, KernelSU-Next v3.4.2, or BakaSU/ReSukiSU v4.2.0-rc3)"
+        echo "FAIL=unsupported_manager (install KernelSU v3.3.1/v3.3.2, KernelSU-Next v3.4.2, or BakaSU/ReSukiSU v4.2.0-rc3)"
         exit 1 ;;
 esac
-MV=$(printf '%s' "$MGR_VER" | sed 's/^[vV]//')
 if [ "$MV" != "$PAIRED_VER" ]; then
     echo "[umh] manager version=$MGR_VER != paired ksud $PAIRED_VER"
     echo "FAIL=unsupported_manager_version (install the $PAIRED_VER manager for $FLAVOR)"
     exit 1
 fi
 echo "[umh] flavor=$FLAVOR manager=$MGR ver=$MGR_VER"
-
-KSUD_ASSET="ksud-${FLAVOR}-pa3q-S9380ZHSFDZL1-kdp"
 if [ ! -r "$D/$KSUD_ASSET" ]; then
     echo "FAIL=missing_paired_ksud ($KSUD_ASSET)"
     exit 1

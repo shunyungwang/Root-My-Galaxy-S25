@@ -6,8 +6,9 @@ One-tap root APK for the Samsung Galaxy S25 running the kernel built from the
 target `boot.img`. It supports two exploits: CVE-2026-98260 (Linux kernel
 POSIX CPU timer use-after-free) through the Root My Galaxy SamTimer payload
 and the paired `ksud` assets, and CVE-2026-99491 (Wacom HID use-after-free)
-through a matching android15-6.6 module (OneSU, KernelSU, KernelSU-Next or
-BakaSU/ReSukiSU). After root, it opens the selected SU manager.
+through a matching android15-6.6 module (OneSU, KernelSU v3.3.1/v3.3.2,
+KernelSU-Next or BakaSU/ReSukiSU). After root, it opens the selected SU
+manager.
 
 ## Supported kernel
 
@@ -37,7 +38,7 @@ Kernel offsets derived from `boot.img`:
 
 Signed APK: `dist/RootMyGalaxy-S25-v1.0.apk` (included in this repository)
 
-SHA-256: `758f99c0b732733cb76b1f4c52cfc5650abdcea6b63f84401bc71671d36b0334`
+SHA-256: `e4c3b7c4c8b085f592eb36e68c6b0bc8b995d1c9c5844590429fac45d6a0bd8c`
 
 - Package: `com.shunyung.rootmygalaxy.s25`
 - App name: `Root My Galaxy` (version 1.0)
@@ -54,13 +55,14 @@ The app includes an exploit selector (CVE-2026-98260 / CVE-2026-99491) and a
 manager selector that changes with the chosen exploit:
 
 - CVE-2026-98260: auto-detect or choose a paired manager:
-  - KernelSU v3.3.1 (`me.weishu.kernelsu`, `.pr`)
+  - KernelSU v3.3.1 / v3.3.2 (`me.weishu.kernelsu`, `.pr`)
   - KernelSU Next v3.4.2 (`com.rifsxd.ksunext`, `.pr`)
   - BakaSU / ReSukiSU v4.2.0-rc3 (`com.resukisu.resukisu`, `.pr`, `org.bakasu.bakasu`)
-- CVE-2026-99491: auto-detect or choose any of the four supported managers:
+- CVE-2026-99491: auto-detect or choose any of the supported managers:
   - OneSU v3.3.1 (`me.weishu.kernelsu`, `.pr`; versionName `samsung-v3.3.1*`
     or versionCode 32795)
   - KernelSU v3.3.1 (`me.weishu.kernelsu`, `.pr`)
+  - KernelSU v3.3.2 (`me.weishu.kernelsu`, `.pr`)
   - KernelSU Next v3.4.2 (`com.rifsxd.ksunext`, `.pr`)
   - BakaSU / ReSukiSU v4.2.0-rc3 (`com.resukisu.resukisu`, `.pr`, `org.bakasu.bakasu`)
 
@@ -74,22 +76,22 @@ late-load. Only the Root My Galaxy paired `ksud` assets are used.
 For CVE-2026-99491 the app deploys `s26u_99491`, the S9380 profile and symbol
 table (`99491-profiles/S9380ZHSFDZL1.*`), the pinned OneSU
 `99491_ksu_module_6.6.bin`, and the Root My Galaxy S9380 kdp android15-6.6
-modules for KernelSU v3.3.1, KernelSU-Next v3.4.2 and BakaSU/ReSukiSU
-v4.2.0-rc3 (`99491_module_ksu.ko`, `99491_module_ksun.ko`,
-`99491_module_rsksu.ko`). The Wacom HID UAF exploit patches the module
-selected for the installed manager with `allow_shell=1`, grants root, runs
-the manager's `libksud.so` `late-load` userspace stage, and restores
-enforcing SELinux. The ko-syms table is the union of the four modules'
-undefined symbols plus `init_cred`; for ReSukiSU the loader rewrites the
-`ksu_cred` load in `do_track_throne` to `init_cred` so the manager scan can
-crown the manager. The three new non-OneSU 99491 manager pairs are not yet
-device-tested.
+modules for KernelSU v3.3.1/v3.3.2, KernelSU-Next v3.4.2 and
+BakaSU/ReSukiSU v4.2.0-rc3 (`99491_module_ksu.ko`,
+`99491_module_ksu332.ko`, `99491_module_ksun.ko`, `99491_module_rsksu.ko`).
+The Wacom HID UAF exploit patches the module selected for the installed
+manager with `allow_shell=1`, grants root, runs the manager's `libksud.so`
+`late-load` userspace stage, and restores enforcing SELinux. The ko-syms
+table is the union of the five modules' undefined symbols plus `init_cred`;
+for ReSukiSU the loader rewrites the `ksu_cred` load in `do_track_throne` to
+`init_cred` so the manager scan can crown the manager. The non-OneSU 99491
+manager pairs, including KernelSU v3.3.2, are not yet device-tested.
 
 ## Usage
 
 1. Install and start Shizuku (ADB or wireless debugging authorization).
 2. Install a supported SU manager APK (for 99491: OneSU v3.3.1, KernelSU
-   v3.3.1, KernelSU-Next v3.4.2, or BakaSU/ReSukiSU v4.2.0-rc3).
+   v3.3.1/v3.3.2, KernelSU-Next v3.4.2, or BakaSU/ReSukiSU v4.2.0-rc3).
 3. Install `RootMyGalaxy-S25-v1.0.apk`.
 4. Open Root My Galaxy, choose the exploit (98260 or 99491) and the manager,
    and tap "One-Tap Root".
@@ -99,8 +101,9 @@ device-tested.
 ## System updates
 
 A firmware update usually changes the kernel build. For the files to provide,
-how to extract `boot.img`, and the data to regenerate, see
-[`docs/system-update.md`](docs/system-update.md).
+how to extract `boot.img`, and the data to regenerate, see [`docs/system-update.md`](docs/system-update.md).
+To add a new manager or a new version, see
+[`docs/add-manager-version.md`](docs/add-manager-version.md).
 
 ## Build from source
 
