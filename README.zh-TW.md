@@ -96,6 +96,7 @@ CVE-2026-98260 和 CVE-2026-99491 兩個漏洞測試通過。其他非 OneSU 的
 系統更新後核心版本通常會改變。要提供的檔案、如何從韌體包取出 `boot.img`，
 以及要重新產生的資料，請見 [`docs/system-update.zh-TW.md`](docs/system-update.zh-TW.md)。
 要加入新管理器或新版本，請見 [`docs/add-manager-version.zh-TW.md`](docs/add-manager-version.zh-TW.md)（[English](docs/add-manager-version.md)）。
+核心資料設定檔化的設計，請見 [`docs/kernel-profile-design.zh-TW.md`](docs/kernel-profile-design.zh-TW.md)（[English](docs/kernel-profile-design.md)）。
 
 ## 從原始碼建置
 

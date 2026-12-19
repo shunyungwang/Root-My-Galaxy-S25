@@ -105,6 +105,8 @@ A firmware update usually changes the kernel build. For the files to provide,
 how to extract `boot.img`, and the data to regenerate, see [`docs/system-update.md`](docs/system-update.md).
 To add a new manager or a new version, see
 [`docs/add-manager-version.md`](docs/add-manager-version.md).
+For the design to move kernel data to extensible profile files, see
+[`docs/kernel-profile-design.md`](docs/kernel-profile-design.md).
 
 ## Build from source
 
