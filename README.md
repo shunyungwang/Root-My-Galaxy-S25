@@ -84,8 +84,9 @@ manager with `allow_shell=1`, grants root, runs the manager's `libksud.so`
 `late-load` userspace stage, and restores enforcing SELinux. The ko-syms
 table is the union of the five modules' undefined symbols plus `init_cred`;
 for ReSukiSU the loader rewrites the `ksu_cred` load in `do_track_throne` to
-`init_cred` so the manager scan can crown the manager. The non-OneSU 99491
-manager pairs, including KernelSU v3.3.2, are not yet device-tested.
+`init_cred` so the manager scan can crown the manager. KernelSU v3.3.2 was
+device-tested with both exploits (CVE-2026-98260 and CVE-2026-99491). The
+other non-OneSU 99491 manager pairs are not yet device-tested.
 
 ## Usage
 

@@ -78,8 +78,9 @@ Wacom HID UAF 漏洞會依所選管理器打補丁載入對應模組（`allow_sh
 取得 root，以管理器 `libksud.so` 執行 `late-load` 使用者空間流程，最後恢復
 Enforcing SELinux。ko-syms 表是五個模組 undefined symbols 的聯集加上
 `init_cred`；ReSukiSU 會把 `do_track_throne` 內的 `ksu_cred` 載入改成
-`init_cred`，讓管理器掃描能冊封管理器。非 OneSU 的 99491 管理器配對（包含
-KernelSU v3.3.2）尚未實機驗證。
+`init_cred`，讓管理器掃描能冊封管理器。KernelSU v3.3.2 已在實機以
+CVE-2026-98260 和 CVE-2026-99491 兩個漏洞測試通過。其他非 OneSU 的 99491
+管理器配對尚未實機驗證。
 
 ## 使用方式
 
