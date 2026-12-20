@@ -122,6 +122,14 @@ bash build_apk.sh
 
 輸出：`dist/RootMyGalaxy-S25-v2.0.0.apk`
 
+只重建 99491 編譯檔（`app/assets/s26u_99491`）：
+
+```bash
+bash scripts/rebuild_s26u.sh
+```
+
+腳本使用 repo 內的 `poc/99491/src/` 與 `app/native/ko_patch.c`，需要 Android NDK 29.0.14206865。
+
 需求：
 
 - JDK 17

@@ -8,8 +8,8 @@ Usage:
 Profile/asset validation uses scripts/gen_profiles.py (load_model and
 --check), so asset paths, hashes, references and generated files are checked
 once by the generator rules.  The 99491 source (poc/99491/src/endgame_s26u.c
-and profile_modules.h) lives outside this repo in the full workspace; when it
-is missing, those checks are skipped with a warning.
+and profile_modules.h) is part of this repo; when --poc-dir points elsewhere
+and is missing, those checks are skipped with a warning.
 """
 import argparse
 import hashlib
@@ -24,6 +24,7 @@ from rmg_elf import elf_undef_symbols
 import gen_profiles as gp
 
 ROOT = Path(__file__).resolve().parent.parent
+REPO_POC = ROOT / "poc" / "99491"
 ASSETS = ROOT / "app" / "assets"
 PROFILES = ASSETS / "profiles"
 MAIN = ROOT / "app" / "src" / "com" / "shunyung" / "rootmygalaxy" / "MainActivity.java"
@@ -37,7 +38,6 @@ APK = ROOT / "dist" / "RootMyGalaxy-S25-v2.0.0.apk"
 GEN = ROOT / "scripts" / "gen_profiles.py"
 BUILD_KSU = ROOT / "scripts" / "build_ksu.sh"
 UPDATE_SYMS = ROOT / "scripts" / "update_ko_syms.py"
-WORKSPACE = ROOT.parent.parent
 OLD_MODULE_HASHES = (
     "0a45fdd0e95a3bbf7776a6e404dfd4d736590ed6ef9e3b817696802839215ec2",
     "00a4cd9a77cd3ad7089739baf646328f2b3e4e6a750aa72715f5631b2e81a6d2",
@@ -104,7 +104,7 @@ def java_array_constants(text):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--poc-dir", default=str(WORKSPACE / "poc" / "99491"))
+    ap.add_argument("--poc-dir", default=str(REPO_POC))
     ap.add_argument("--skip-apk", action="store_true")
     ap.add_argument("--ksu-src", default="")
     ap.add_argument("--patch", action="append", default=[])
@@ -112,7 +112,11 @@ def main():
     poc_dir = Path(args.poc_dir)
 
     for path in (MAIN, PROFILES_JAVA, RUN, RUN99491, PROFILE_ENV, MANIFEST,
-                 GEN, BUILD_KSU, UPDATE_SYMS):
+                 GEN, BUILD_KSU, UPDATE_SYMS,
+                 REPO_POC / "src" / "exp.c", REPO_POC / "src" / "hold.c",
+                 REPO_POC / "src" / "endgame_s26u.c",
+                 REPO_POC / "src" / "profile_modules.h",
+                 REPO_POC / "symbols.json", ROOT / "app" / "native" / "ko_patch.c"):
         if not path.is_file():
             fail("missing required file: " + str(path.relative_to(ROOT)))
     if errors:

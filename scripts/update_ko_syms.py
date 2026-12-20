@@ -2,13 +2,13 @@
 """Add missing undefined symbols of the 99491 modules to the ko-syms table.
 
 Usage:
-  python scripts/update_ko_syms.py [--symbols S25/symbols.json] [--check]
+  python scripts/update_ko_syms.py [--symbols poc/99491/symbols.json] [--check]
                                    [--syms FILE]
 
 Without --check the table is updated in place.  The target ko-syms file and
 the module list come from the 99491 profile entries in
 app/assets/profiles (profile.ko_syms_asset through assets.json).  Missing
-symbols are looked up in S25/symbols.json.  With --check, nothing is written
+symbols are looked up in poc/99491/symbols.json.  With --check, nothing is written
 and the exit status is 1 when a table is out of date.  --syms overrides the
 target table and uses all modules referenced by 99491 profiles.
 """
@@ -23,7 +23,7 @@ import gen_profiles
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "app" / "assets"
-WORKSPACE = ROOT.parent.parent
+DEFAULT_SYMBOLS = ROOT / "poc" / "99491" / "symbols.json"
 
 
 def load_table(path):
@@ -111,7 +111,7 @@ def process_target(syms_path, modules, symbols_path, check):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--symbols", default=str(WORKSPACE / "S25" / "symbols.json"))
+    ap.add_argument("--symbols", default=str(DEFAULT_SYMBOLS))
     ap.add_argument("--syms", default="", help="override ko-syms file (uses all 99491 modules)")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()

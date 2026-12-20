@@ -138,6 +138,14 @@ bash build_apk.sh
 
 Output: `dist/RootMyGalaxy-S25-v2.0.0.apk`
 
+To rebuild only the compiled 99491 binary (`app/assets/s26u_99491`):
+
+```bash
+bash scripts/rebuild_s26u.sh
+```
+
+The script uses the in-repo `poc/99491/src/` and `app/native/ko_patch.c` sources and needs Android NDK 29.0.14206865.
+
 Requirements:
 
 - JDK 17

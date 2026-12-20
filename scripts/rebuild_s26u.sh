@@ -3,16 +3,14 @@
 # Author: Shunyung Wang.
 #
 # Usage: scripts/rebuild_s26u.sh [--out FILE]
-# Env:   POC_DIR    path to poc/99491 (default ../../poc/99491 in the workspace)
-#        KO_PATCH   path to ko_patch.c (default ../../app/native/ko_patch.c)
+# Env:   POC_DIR    path to poc/99491 (default poc/99491 in this repo)
+#        KO_PATCH   path to ko_patch.c (default app/native/ko_patch.c)
 #        ANDROID_NDK_HOME / ANDROID_HOME as in build_apk.sh
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-HERE=$(cd "$ROOT/.." && pwd)
-WORKSPACE=$(cd "$HERE/.." && pwd)
-POC_DIR=${POC_DIR:-$WORKSPACE/poc/99491}
-KO_PATCH=${KO_PATCH:-$WORKSPACE/app/native/ko_patch.c}
+POC_DIR=${POC_DIR:-$ROOT/poc/99491}
+KO_PATCH=${KO_PATCH:-$ROOT/app/native/ko_patch.c}
 OUT="$ROOT/app/assets/s26u_99491"
 
 while [ $# -gt 0 ]; do

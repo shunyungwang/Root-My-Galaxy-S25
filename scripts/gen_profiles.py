@@ -6,7 +6,7 @@ exploit_98260/*.json and exploit_99491/*.json, validates them, and writes:
 
   - src/kernel_profile.h
   - app/assets/profiles/<id>.env
-  - poc/99491/src/profile_modules.h (when the 99491 source is present)
+  - poc/99491/src/profile_modules.h (from the in-repo 99491 sources)
 
 Use --check to verify that the generated files match the profiles without
 writing anything.  The validation rules here and the validator in
@@ -23,8 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "app" / "assets"
-WORKSPACE = ROOT.parent.parent
-DEFAULT_POC_DIR = WORKSPACE / "poc" / "99491"
+DEFAULT_POC_DIR = ROOT / "poc" / "99491"
 
 SCHEMA = 1
 
@@ -876,7 +875,7 @@ def main():
     ap.add_argument("--check", action="store_true",
                     help="check generated files without writing")
     ap.add_argument("--poc-dir", default=str(DEFAULT_POC_DIR),
-                    help="path to poc/99491 (default: workspace path)")
+                    help="path to poc/99491 (default: in-repo poc/99491)")
     ap.add_argument("--print-release", metavar="ID",
                     help="print kernel.release for profile ID")
     ap.add_argument("--default-profile", action="store_true",

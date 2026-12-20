@@ -116,7 +116,7 @@ python scripts/update_ko_syms.py           # 自動補上缺少的符號
 
 腳本依 99491 設定檔的 `ko_syms_asset` 經 `assets.json` 找到符號表，並讀取
 `modules` 內所有模組（不再用 glob 掃檔名）的 undefined symbols。缺少的符號從
-`S25/symbols.json` 取得位址後補上，排序並更新 `symbol_count`。
+`poc/99491/symbols.json` 取得位址後補上，排序並更新 `symbol_count`。
 `symbols.json` 找不到的符號會報錯，不會默默跳過。
 檔案路徑可用 `--symbols` 指定；`--syms` 可指定其他符號表檔案。
 
@@ -132,8 +132,9 @@ bash scripts/rebuild_s26u.sh
 腳本會把 `app/native/ko_patch.c` 的 `main` 改名，用 NDK clang 編譯
 `poc/99491/src` 的三個檔案和 ko_patch，flags 為
 `-O2 -g0 -fPIE -pie -static -pthread`，再用 `llvm-strip` 去符號，覆蓋
-`app/assets/s26u_99491` 並印出 SHA-256。`endgame_s26u.c` 使用產生的
-`profile_modules.h` 白名單，不再有 `#define MODULE_SHA256_*`。
+`app/assets/s26u_99491` 並印出 SHA-256。`endgame_s26u.c` 與 `ko_patch.c` 都在本
+repo 內，預設路徑可直接使用；`profile_modules.h` 白名單由
+`scripts/gen_profiles.py` 產生，不再有 `#define MODULE_SHA256_*`。
 可用 `POC_DIR`、`KO_PATCH`、`ANDROID_NDK_HOME` 指定路徑，或用 `--out` 輸出到別處。
 
 ### 7. 改 App（`MainActivity.java`、`KernelProfiles.java`）
