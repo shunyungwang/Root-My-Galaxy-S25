@@ -6,6 +6,12 @@ licensed under the Apache License, Version 2.0. The full license text is
 included in this repository at
 [`licenses/Root-My-Galaxy-Payloads-Apache-2.0.txt`](licenses/Root-My-Galaxy-Payloads-Apache-2.0.txt).
 
+Asset locations and SHA-256 values are centralized in
+`app/assets/profiles/assets.json`. Kernel profile JSON files refer to asset
+IDs only; `src/kernel_profile.h`, the shell `.env` files and the 99491
+`profile_modules.h` module whitelist are generated from them by
+`scripts/gen_profiles.py`.
+
 Included assets:
 
 - `app/assets/cve-2026-98260-app.so`

@@ -69,11 +69,9 @@ import rikka.shizuku.ShizukuBinderWrapper;
 public class MainActivity extends Activity {
     private static final String TAG = "RootMyGalaxy";
     private static final String APP_NAME = "Root My Galaxy";
-    private static final String VERSION = "1.0";
+    private static final String VERSION = "2.0.0";
     private static final String AUTHOR = "Shunyung Wang";
     private static final String REPO = "Root-My-Galaxy-S25";
-    private static final String TARGET_KERNEL =
-            "6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k";
     private static final String WORK = "/data/local/tmp/cve98260";
     private static final String PREFS = "rootmygalaxy";
     private static final String PREF_LANG = "lang";
@@ -81,7 +79,8 @@ public class MainActivity extends Activity {
     private static final String PREF_MANAGER_98260 = "manager_98260";
     private static final String PREF_MANAGER_99491 = "manager_99491";
     private static final String[] BASE_ASSETS = {
-            "magicroot", "run.sh", "clean.sh", "root_stage.sh", "boot-info.txt"
+            "magicroot", "run.sh", "profile_env.sh", "clean.sh", "root_stage.sh",
+            "boot-info.txt"
     };
     private static final String[] EXPLOIT_MODES = {"98260", "99491"};
     private static final String[] MANAGER_NAMES = {
@@ -155,8 +154,10 @@ public class MainActivity extends Activity {
     private static final int LOG_ERROR = 0xFFFF8B80;
 
     private String lang = "zh";
-    private boolean kernelMatch;
     private String runningKernel = "?";
+    private KernelProfiles profiles;
+    private String profilesError;
+    private KernelProfiles.Profile activeProfile;
     private ListView logList;
     private LogAdapter logAdapter;
     private final ArrayList<String> logLines = new ArrayList<>();
@@ -286,13 +287,20 @@ public class MainActivity extends Activity {
         root.addView(statusCard, cardLp);
 
         runningKernel = System.getProperty("os.version", "?");
-        kernelMatch = TARGET_KERNEL.equals(runningKernel);
+        try {
+            profiles = KernelProfiles.load(getAssets());
+            profilesError = null;
+        } catch (KernelProfiles.ProfileException e) {
+            profiles = null;
+            profilesError = e.getMessage();
+        }
+        activeProfile = profiles == null ? null : profiles.selectByRelease(runningKernel);
 
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
         View dot = new View(this);
-        dot.setBackground(circle(kernelMatch ? SUCCESS : ERROR));
+        dot.setBackground(circle(activeProfile != null ? SUCCESS : ERROR));
         statusRow.addView(dot, new LinearLayout.LayoutParams(dp(8), dp(8)));
 
         statusTitleView = new TextView(this);
@@ -560,7 +568,12 @@ public class MainActivity extends Activity {
         applyLanguage();
 
         log(APP_NAME + " v" + VERSION + " — " + t("作者 ", "by ") + AUTHOR);
-        log(t("boot.img 核心剖面：", "boot.img kernel profile: ") + TARGET_KERNEL);
+        if (profilesError != null)
+            log(t("核心設定檔錯誤：", "Kernel profile error: ") + profilesError);
+        log(t("核心設定檔：", "Kernel profile: ")
+                + (activeProfile != null
+                ? activeProfile.core.release + " (" + activeProfile.core.displayName + ")"
+                : t("目前核心不支援", "current kernel not supported")));
         log(t("支援漏洞：CVE-2026-98260、CVE-2026-99491（OneSU／KernelSU／KernelSU Next／BakaSU-ReSukiSU）",
                 "Exploits: CVE-2026-98260, CVE-2026-99491 (OneSU / KernelSU / KernelSU Next / BakaSU-ReSukiSU)"));
         log(t("請先啟動 Shizuku，再按「一鍵 Root」",
@@ -603,18 +616,21 @@ public class MainActivity extends Activity {
         if (langButton != null)
             langButton.setText(zh() ? "EN" : "繁中");
         if (statusTitleView != null) {
-            statusTitleView.setText(kernelMatch
+            statusTitleView.setText(profilesError != null
+                    ? t("核心設定檔錯誤", "Kernel profile error")
+                    : activeProfile != null
                     ? t("核心剖面相符", "Kernel profile matched")
                     : t("核心不支援", "Kernel not supported"));
-            statusTitleView.setTextColor(kernelMatch ? SUCCESS : ERROR);
+            statusTitleView.setTextColor(activeProfile != null ? SUCCESS : ERROR);
         }
         if (kernelView != null)
             kernelView.setText(runningKernel + "\n"
-                    + (kernelMatch
-                    ? t("boot.img 剖面已驗證 — 可以開始 Root",
-                            "boot.img profile verified — ready to root")
-                    : t("本工具只支援 " + TARGET_KERNEL,
-                            "This tool only supports " + TARGET_KERNEL)));
+                    + (profilesError != null
+                    ? t("設定檔無效：", "Invalid profiles: ") + profilesError
+                    : activeProfile != null
+                    ? activeProfile.core.displayName + "\n" + verifiedSummary()
+                    : t("本工具只支援 ", "This tool only supports ")
+                            + (profiles != null ? profiles.supportedReleasesText() : "?")));
         if (rootLabelView != null)
             rootLabelView.setText(t("Root 狀態", "Root status"));
         if (exploitLabelView != null)
@@ -672,10 +688,36 @@ public class MainActivity extends Activity {
     }
 
     private String exploitLabel(int position) {
-        if (position == 1)
-            return t("CVE-2026-99491 · Wacom HID UAF",
-                    "CVE-2026-99491 · Wacom HID UAF");
-        return "CVE-2026-98260 · POSIX CPU timer UAF";
+        String base = position == 1
+                ? "CVE-2026-99491 · Wacom HID UAF"
+                : "CVE-2026-98260 · POSIX CPU timer UAF";
+        if (activeProfile != null)
+            base += "  ·  " + exploitStatusText(position == 1 ? "99491" : "98260");
+        return base;
+    }
+
+    private String exploitStatusText(String exploit) {
+        KernelProfiles.ExploitProfile ep = activeProfile.exploit(exploit);
+        if (ep == null)
+            return t("未提供", "not available");
+        return ep.verified ? t("已驗證", "verified") : t("未驗證", "unverified");
+    }
+
+    private String verifiedSummary() {
+        return "CVE-2026-98260: " + exploitStatusText("98260")
+                + " · CVE-2026-99491: " + exploitStatusText("99491");
+    }
+
+    private String profileInfoText() {
+        if (profilesError != null)
+            return t("設定檔錯誤：", "Profile error: ") + profilesError;
+        if (activeProfile != null)
+            return activeProfile.core.release + "\n"
+                    + activeProfile.core.displayName + "\n" + verifiedSummary();
+        if (profiles != null)
+            return t("目前核心不支援。支援：", "Unsupported kernel. Supported: ")
+                    + profiles.supportedReleasesText();
+        return "?";
     }
 
     private void showAbout() {
@@ -684,8 +726,8 @@ public class MainActivity extends Activity {
                 .setMessage(APP_NAME + " v" + VERSION + "\n"
                         + t("作者：", "Author: ") + AUTHOR + "\n"
                         + t("倉庫：", "Repository: ") + REPO + "\n\n"
-                        + t("boot.img 核心剖面：\n", "Kernel profile from boot.img:\n")
-                        + TARGET_KERNEL + "\n\n"
+                        + t("核心設定檔：\n", "Kernel profile:\n")
+                        + profileInfoText() + "\n\n"
                         + "CVE-2026-98260 — Linux kernel POSIX CPU timer use-after-free.\n"
                         + "CVE-2026-99491 — Wacom HID use-after-free.\n\n"
                         + t("98260 管理器：KernelSU v3.3.1／v3.3.2、KernelSU Next v3.4.2、"
@@ -1026,13 +1068,47 @@ public class MainActivity extends Activity {
             log(t("已有任務正在執行，請稍候", "A job is already running, please wait"));
             return;
         }
-        String running = System.getProperty("os.version", "?");
-        if (!TARGET_KERNEL.equals(running)) {
-            log(t("核心版本不符：目前=", "Kernel mismatch: current=") + running);
-            log(t("本工具只支援 boot.img 核心 " + TARGET_KERNEL + " — 已中止",
-                    "This tool only supports boot.img kernel " + TARGET_KERNEL + " — aborted"));
+        if (activeProfile == null) {
+            if (profilesError != null) {
+                log(t("核心設定檔錯誤：", "Kernel profile error: ") + profilesError);
+                log(t("已中止：設定檔無效", "Aborted: invalid profile data"));
+            } else {
+                String running = System.getProperty("os.version", "?");
+                log(t("核心版本不符：目前=", "Kernel mismatch: current=") + running);
+                log(t("本工具只支援 ", "This tool only supports ")
+                        + (profiles != null ? profiles.supportedReleasesText() : "?")
+                        + t(" — 已中止", " — aborted"));
+            }
             return;
         }
+        final String mode = selectedExploit();
+        KernelProfiles.ExploitProfile ep = activeProfile.exploit(mode);
+        if (ep == null) {
+            log(t("目前核心沒有 CVE-2026-", "No CVE-2026-") + mode
+                    + t(" 的設定檔 — 已中止", " profile for this kernel — aborted"));
+            return;
+        }
+        if (!ep.verified) {
+            log(t("此設定檔尚未實機驗證：CVE-2026-",
+                    "This profile is not device-tested: CVE-2026-") + mode);
+            new AlertDialog.Builder(this)
+                    .setTitle(t("未驗證的設定檔", "Unverified profile"))
+                    .setMessage(t("CVE-2026-" + mode + " 的設定檔尚未在實機驗證，"
+                                    + "可能失敗或造成核心 panic。仍要繼續嗎？",
+                            "The CVE-2026-" + mode + " profile has not been verified on "
+                                    + "a device. It may fail or panic the kernel. Continue?"))
+                    .setPositiveButton(t("繼續", "Continue"),
+                            (d, w) -> requestOneClickAfterProfileCheck())
+                    .setNegativeButton(t("取消", "Cancel"),
+                            (d, w) -> log(t("已取消未驗證設定檔",
+                                    "Cancelled unverified profile")))
+                    .show();
+            return;
+        }
+        requestOneClickAfterProfileCheck();
+    }
+
+    private void requestOneClickAfterProfileCheck() {
         if (is99491()) {
             String mgr = resolve99491Manager();
             if (mgr == null) {
@@ -1142,6 +1218,10 @@ public class MainActivity extends Activity {
                 StringBuilder env = new StringBuilder();
                 env.append("CVE_MANAGER_PKG=").append(shellQuote(mgrPkg))
                         .append(" CVE_EXPLOIT_MODE=").append(shellQuote(mode));
+                if (activeProfile != null && profiles != null) {
+                    env.append(" CVE_PROFILE_ENV=")
+                            .append(shellQuote(WORK + "/" + profiles.envAssetPath(activeProfile)));
+                }
                 if ("99491".equals(mode)) {
                     env.append(" CVE_KSU_MANAGER=").append(shellQuote(mgrPkg));
                     env.append(" CVE99491_MANAGER=").append(shellQuote(mgrPkg));
@@ -1414,12 +1494,25 @@ public class MainActivity extends Activity {
 
     private void deployAll() throws Exception {
         log(t("正在部署資產到 ", "Deploying assets to ") + WORK + " ...");
-        String pre = shell("mkdir -p " + shellQuote(WORK) + " "
-                + shellQuote(WORK + "/99491-profiles") + " && echo OK || echo FAIL");
+        String[] names = deployNames();
+        java.util.TreeSet<String> dirs = new java.util.TreeSet<>();
+        dirs.add(WORK);
+        for (String name : names) {
+            int slash = name.lastIndexOf('/');
+            if (slash > 0)
+                dirs.add(WORK + "/" + name.substring(0, slash));
+        }
+        StringBuilder preCmd = new StringBuilder();
+        for (String dir : dirs)
+            preCmd.append("mkdir -p ").append(shellQuote(dir)).append(" && ");
+        preCmd.append("echo OK || echo FAIL");
+        String pre = shell(preCmd.toString());
         if (!pre.contains("OK"))
-            throw new IllegalStateException("Cannot create work directory " + WORK);
-        for (String name : deployNames())
+            throw new IllegalStateException("Cannot create work directories under " + WORK);
+        for (String name : names) {
+            profiles.verifyAssetHash(name);
             stageAsset(name);
+        }
         stageNativeSo();
         log(t("資產部署完成", "Deployment complete"));
     }
@@ -1472,36 +1565,30 @@ public class MainActivity extends Activity {
     }
 
     private String[] deployNames() throws Exception {
+        if (profiles == null || activeProfile == null)
+            throw new IllegalStateException(profilesError != null
+                    ? profilesError : "No matching kernel profile");
+        String mode = selectedExploit();
+        if (activeProfile.exploit(mode) == null)
+            throw new IllegalStateException("profile " + activeProfile.id
+                    + " has no exploit " + mode);
         ArrayList<String> names = new ArrayList<>();
         for (String n : BASE_ASSETS)
             names.add(n);
-        if (is99491()) {
+        if ("99491".equals(mode)) {
             names.add("run_99491.sh");
             names.add("s26u_99491");
-            names.add("99491_ksu_module_6.6.bin");
-            names.add("99491_module_ksu.ko");
-            names.add("99491_module_ksu332.ko");
-            names.add("99491_module_ksun.ko");
-            names.add("99491_module_rsksu.ko");
-            names.add("99491-profiles/S9380ZHSFDZL1.profile");
-            names.add("99491-profiles/S9380ZHSFDZL1.ko-syms.txt");
-        } else {
-            names.add("cve-2026-98260-app.so");
-            String flavor = selectedFlavor();
-            if ("ksu".equals(flavor)) {
-                names.add("ksud-ksu-pa3q-S9380ZHSFDZL1-kdp");
-                names.add("ksud-ksu332-pa3q-S9380ZHSFDZL1-kdp");
-            } else if (!flavor.isEmpty()) {
-                names.add("ksud-" + flavor + "-pa3q-S9380ZHSFDZL1-kdp");
-            }
         }
+        names.add(profiles.envAssetPath(activeProfile));
+        names.addAll(profiles.profileAssetPaths(activeProfile, mode));
         java.util.Collections.sort(names);
         return names.toArray(new String[0]);
     }
 
     private void stageAsset(String name) throws Exception {
         boolean script = name.endsWith(".sh");
-        boolean text = script || name.endsWith(".txt") || name.endsWith(".md");
+        boolean text = script || name.endsWith(".txt") || name.endsWith(".md")
+                || name.endsWith(".env") || name.endsWith(".json");
         if (!text) {
             try (InputStream in = getAssets().open(name)) {
                 stageStream(in, WORK + "/" + name, name, "644", -1);

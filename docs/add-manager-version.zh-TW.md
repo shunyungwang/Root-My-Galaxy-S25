@@ -9,9 +9,22 @@
   BakaSU／ReSukiSU v4.2.0-rc3。
 - 99491 漏洞：OneSU v3.3.1，加上 98260 的全部管理器。
 
+資產路徑與 SHA-256 集中在 `app/assets/profiles/assets.json`；設定檔、程式與
+腳本只引用資產 ID，不可寫死資產檔名。設定檔位於 `app/assets/profiles/`：
+
+- `index.json`：核心設定檔清單。
+- `assets.json`：所有資產的 kind、path、sha256。
+- `core/<ID>.json`：核心資料（release、裝置型號等）。
+- `exploit_98260/<ID>.json`：98260 的 payload、ksud、offsets、struct。
+- `exploit_99491/<ID>.json`：99491 的 profile、ko-syms 與模組資產 ID。
+
+修改設定檔後執行 `python scripts/gen_profiles.py`，產生
+`src/kernel_profile.h`、`app/assets/profiles/<ID>.env` 與
+`poc/99491/src/profile_modules.h`。
+
 ## 一、名詞與對應表
 
-每個管理器用一個短的 flavor 名稱代表，所有檔案名稱和分支都用它。
+每個管理器用一個短的 flavor 名稱代表，所有檔案名稱、設定檔鍵和分支都用它。
 
 | flavor | 管理器 | 套件 | 版本判斷 |
 |---|---|---|---|
@@ -24,7 +37,14 @@
 ## 二、加入同一個管理器的新版本
 
 以 KernelSU v3.3.2 為例。假設新版本是 vX.Y.Z，新 flavor 叫 `ksuXYZ`。
-98260 和 99491 兩個漏洞都要能選到它。
+98260 和 99491 兩個漏洞都要能選到它。以下以設定檔 ID `S9380ZHSFDZL1`
+為例。
+
+若這是全新的 flavor（不只是換版本），先在 `scripts/gen_profiles.py` 的
+`FLAVORS_98260` 或 `FLAVORS_99491` 加入 `ksuXYZ`，並同步更新
+`app/src/com/shunyung/rootmygalaxy/KernelProfiles.java` 的對應常數；兩邊不一致時
+`check_consistency.py` 會失敗。設定檔的 `ksud`（98260）和 `modules`
+（99491）也要補上 `ksuXYZ` 的資產 ID。
 
 ### 1. 準備原始碼與 Samsung patch
 
@@ -44,55 +64,66 @@
 在已套好 patch 的來源目錄執行：
 
 ```bash
-bash scripts/build_ksu.sh module --src <KSU 來源目錄> --flavor ksuXYZ
+bash scripts/build_ksu.sh module --src <KSU 來源目錄> --flavor ksuXYZ --profile S9380ZHSFDZL1 --register
 ```
 
-腳本會用 Docker DDK 容器（`ghcr.io/ylarod/ddk-min:android15-6.6-20260828`）編譯，
-自動把容器內的 release 改成
-`6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k`，設定
-`CONFIG_KSU=m`、`CONFIG_KSU_SAMSUNG_KDP=y`、
-`CONFIG_KSU_SAMSUNG_RKP=y`、`CONFIG_KSU_SAMSUNG_DEFEX=y`，
-確認 vermagic 後輸出到 `app/assets/99491_module_ksuXYZ.ko`，並印出 SHA-256。
-可用 `--release`、`--image`、`--out` 覆寫預設值。
+腳本會用 Docker DDK 容器（`ghcr.io/ylarod/ddk-min:android15-6.6-20260828`）
+編譯，release 取自核心設定檔的 `kernel.release`（`--profile` 省略時用第一個
+設定檔，也可用 `--release` 覆寫）。它會設定 `CONFIG_KSU=m`、
+`CONFIG_KSU_SAMSUNG_KDP=y`、`CONFIG_KSU_SAMSUNG_RKP=y`、
+`CONFIG_KSU_SAMSUNG_DEFEX=y`，確認 vermagic 後輸出模組（若資產 ID 已存在，
+寫到 `assets.json` 登錄的路徑；否則預設 `app/assets/99491_module_ksuXYZ.ko`）。
+完成後印出 SHA-256 與可貼進 `assets.json` 的項目；加 `--register` 會直接新增／
+更新 `assets.json` 的 `module` 項目與 `sha256`（預設 ID
+`module_99491_<flavor>_<profile 小寫>`），也可用 `--asset-id` 指定 ID。
+它不再修改 `endgame_s26u.c`。可用 `--image`、`--out` 覆寫預設值。
 
 ### 3. 編譯 98260 用 `ksud`
 
 在已套好 patch 的來源目錄執行：
 
 ```bash
-bash scripts/build_ksu.sh ksud --src <KSU 來源目錄> --flavor ksuXYZ
+bash scripts/build_ksu.sh ksud --src <KSU 來源目錄> --flavor ksuXYZ --profile S9380ZHSFDZL1 --register
 ```
 
 腳本會用 Rust 以 `aarch64-linux-android` 編譯 `ksud`，自動設定
-`LIBCLANG_PATH` 指向 NDK 的 `bin`，並輸出到
-`app/assets/ksud-<flavor>-pa3q-S9380ZHSFDZL1-kdp`，再印出 SHA-256。
+`LIBCLANG_PATH` 指向 NDK 的 `bin`，並輸出到既有資產路徑，或預設
+`app/assets/ksud-ksuXYZ-pa3q-S9380ZHSFDZL1-kdp`。加 `--register`（或
+`--asset-id <ID>`）會新增／更新 `assets.json` 的 `ksud` 項目與 `sha256`，
+預設 ID 為 `ksud_<flavor>_<profile 小寫>`；不加時只印出 hash 與 JSON 項目。
 建置後請用 `strings` 或版本資訊確認是新版本。
 
-### 4. 更新 99491 模組白名單
+### 4. 更新設定檔
 
-1. 在 `poc/99491/src/endgame_s26u.c` 新增
-   `#define MODULE_SHA256_6_6_<FLAVOR>`，值是剛才的模組 SHA-256。
-2. 在模組白名單比對處（約第 726 行）加入新的 hash。
-3. 錯誤訊息加入新的 flavor。
+1. 在 `app/assets/profiles/exploit_99491/S9380ZHSFDZL1.json` 的
+   `modules.<flavor>` 填入剛才登錄的模組資產 ID。
+2. 在 `app/assets/profiles/exploit_98260/S9380ZHSFDZL1.json` 的
+   `ksud.<flavor>` 填入 `ksud` 的資產 ID。
+3. 執行 `python scripts/gen_profiles.py`，重新產生 `src/kernel_profile.h`、
+   `app/assets/profiles/S9380ZHSFDZL1.env`（含新的
+   `KSUD_98260_<FLAVOR>`、`MODULE_99491_<FLAVOR>` 與 `_SHA256`）和
+   `poc/99491/src/profile_modules.h` 白名單。不要手動修改
+   `endgame_s26u.c` 的模組 hash。
 
 ### 5. 更新 99491 符號表
 
-把新模組放進 `app/assets/` 後執行：
+在設定檔引用新模組並重新產生後執行：
 
 ```bash
 python scripts/update_ko_syms.py --check   # 只檢查，不修改
 python scripts/update_ko_syms.py           # 自動補上缺少的符號
 ```
 
-腳本會讀取所有 `app/assets/99491_module_*.ko` 與
-`app/assets/99491_ksu_module_6.6.bin` 的 undefined symbols，缺少的符號從
+腳本依 99491 設定檔的 `ko_syms_asset` 經 `assets.json` 找到符號表，並讀取
+`modules` 內所有模組（不再用 glob 掃檔名）的 undefined symbols。缺少的符號從
 `S25/symbols.json` 取得位址後補上，排序並更新 `symbol_count`。
 `symbols.json` 找不到的符號會報錯，不會默默跳過。
 檔案路徑可用 `--symbols` 指定；`--syms` 可指定其他符號表檔案。
 
 ### 6. 重新編譯 `s26u_99491`
 
-在 `S25/CVE-2026-98260-root` 目錄執行：
+先確認已執行 `python scripts/gen_profiles.py`，再於
+`S25/CVE-2026-98260-root` 目錄執行：
 
 ```bash
 bash scripts/rebuild_s26u.sh
@@ -101,32 +132,41 @@ bash scripts/rebuild_s26u.sh
 腳本會把 `app/native/ko_patch.c` 的 `main` 改名，用 NDK clang 編譯
 `poc/99491/src` 的三個檔案和 ko_patch，flags 為
 `-O2 -g0 -fPIE -pie -static -pthread`，再用 `llvm-strip` 去符號，覆蓋
-`app/assets/s26u_99491` 並印出 SHA-256。
+`app/assets/s26u_99491` 並印出 SHA-256。`endgame_s26u.c` 使用產生的
+`profile_modules.h` 白名單，不再有 `#define MODULE_SHA256_*`。
 可用 `POC_DIR`、`KO_PATCH`、`ANDROID_NDK_HOME` 指定路徑，或用 `--out` 輸出到別處。
 
-### 7. 改 App（`MainActivity.java`）
+### 7. 改 App（`MainActivity.java`、`KernelProfiles.java`）
 
 依序檢查並新增：
 
+- `KernelProfiles.java`：新 flavor 要同步加入 `FLAVORS_98260`／
+  `FLAVORS_99491`，且和 `scripts/gen_profiles.py` 一致。
 - `MANAGER_NAMES`、`MANAGER_PKGS`：98260 選單加一列。
 - `MANAGER_NAMES_99491`、`MANAGER_PKGS_99491`、`FLAVORS_99491`：
   99491 選單加一列和對應 flavor。
 - `isFlavorPkg()`：新增 `case "ksuXYZ": return !onesu && mv.equals("X.Y.Z");`。
 - `installedPkgForFlavor()`：把新 flavor 加到同一套件的分支。
 - `resolve99491Manager()`：自動偵測清單加入新 flavor。
-- `deployNames()`：98260 加入新的 `ksud-...`、99491 加入新的 `.ko`。
 - `selectedFlavor()`：若 ksu 分支同時放多個 ksud，要把新檔加進該分支。
+- `deployNames()`：會依目前設定檔與 `assets.json` 自動部署資產，不需再加
+  檔名；只有新增非資產的執行檔（例如 `s26u_99491`）才要改。
 - About 文字和錯誤訊息：加上新版本。
 - 標籤用「SU manager」／「SU 管理器」，名稱用「Root My Galaxy」。
 
 ### 8. 改腳本
 
-- `app/assets/run.sh`：在對應套件的 `case "$MV"` 加入新版本，
-  設定 `PAIRED_VER` 與 `KSUD_ASSET`，並更新 `FAIL=` 訊息。
+- `app/assets/profile_env.sh`（`run.sh` 和 `run_99491.sh` 共用的 `.env` 載入器）：
+  新 flavor 要在 key 清單加入 `KSUD_98260_<FLAVOR>`、`MODULE_99491_<FLAVOR>`
+  和對應的 `_SHA256`。
+- `app/assets/run.sh`：在對應套件的 `case "$MV"` 加入新版本，設定
+  `PAIRED_VER`，並把 `KSUD_ASSET` 設為 `.env` 提供的
+  `$KSUD_98260_<FLAVOR>`（不可寫死檔名）。
 - `app/assets/run_99491.sh`：
-  - 必要檔案的 `for f in ...` 清單加入新模組檔名。
   - 版本判斷加 `elif [ "$mv" = "X.Y.Z" ]; then flavor=ksuXYZ`。
-  - `case "$MGR_FLAVOR"` 把 flavor 對應到新模組檔名。
+  - `case "$MGR_FLAVOR"` 把新 flavor 對應到
+    `MODULE_REL="$MODULE_99491_<FLAVOR>"`。
+  - 只有新增非資產的靜態檔時才更新 `for f in ...` 清單。
   - 更新 `FAIL=` 訊息。
 
 ### 9. 更新文件與建置
@@ -134,12 +174,14 @@ bash scripts/rebuild_s26u.sh
 1. `README.md`、`README.zh-TW.md`：支援清單、模組清單、注意事項
    （未實機驗證的要明說）。
 2. `THIRD_PARTY_NOTICES.md`：新增模組和 `ksud` 的授權與來源說明。
-3. 執行 `bash scripts/release_apk.sh`。它會建置 APK、用
+3. 執行 `python scripts/gen_profiles.py` 重新產生產生檔，再執行
+   `bash scripts/release_apk.sh`。它會建置 APK、用
    `scripts/sync_apk_sha.py` 更新兩份 README 的 APK SHA-256，再執行完整檢查。
 
 ### 10. 檢查
 
 ```bash
+python scripts/gen_profiles.py --check              # 產生檔是否同步
 python scripts/check_consistency.py                 # 全部檢查
 python scripts/check_consistency.py --skip-apk      # 不檢查 APK 內容
 python scripts/check_consistency.py --ksu-src <乾淨 KSU 來源> \
@@ -148,15 +190,19 @@ python scripts/check_consistency.py --ksu-src <乾淨 KSU 來源> \
 
 檢查項目：
 
+- 設定檔驗證、App 與 `gen_profiles.py` 的欄位／flavor 規則一致、
+  `gen_profiles.py --check` 通過。
+- `assets.json` 每個路徑存在、SHA-256 正確、所有引用存在、kind 正確、沒有
+  未使用資產；設定檔不含資產路徑；core／98260／99491 欄位分離。
 - 98260／99491 管理器選單、陣列、flavor 與套件別名是否一致。
 - `isFlavorPkg`、`installedPkgForFlavor`、`resolve99491Manager`、
   `selectedFlavor` 是否都有對應 flavor。
-- `run.sh` 的 `KSUD_ASSET` 檔案存在，`deployNames()` 有部署。
-- `run_99491.sh` 的必要檔案存在，flavor 對應的模組存在且有被選到。
-- 每個模組的 SHA-256 都在 `endgame_s26u.c` 白名單，且 `s26u_99491`
-  內含該 hash 字串。
-- `ko-syms` 沒有重複、數量正確、release 與 profile 一致、涵蓋所有模組的
-  undefined symbols。
+- App 與 shell 不含寫死的資產路徑或 profile ID；`run.sh`、
+  `run_99491.sh` 使用 `.env` 變數、release 檢查與 hash 驗證。
+- `profile_modules.h` 只含設定檔模組 hash，`endgame_s26u.c` 沒有
+  `MODULE_SHA256`，`s26u_99491` 內含所有目前模組 hash 且不含舊 hash。
+- `ko-syms` 沒有重複、數量正確、release 與 profile 一致、涵蓋設定檔所有
+  模組的 undefined symbols。
 - `sh -n` 檢查所有腳本語法。
 - APK 內每個 `app/assets` 檔案都存在且內容相同，兩份 README 的 APK
   SHA-256 與 `dist/` 的 APK 一致。
@@ -167,16 +213,22 @@ python scripts/check_consistency.py --ksu-src <乾淨 KSU 來源> \
 
 除了一到十節全部要做，另外還要：
 
-1. 決定新的 flavor 名稱，不能和現有的重複。
+1. 決定新的 flavor 名稱，不能和現有的重複；加入
+   `scripts/gen_profiles.py` 的 `FLAVORS_98260`／`FLAVORS_99491` 和
+   `KernelProfiles.java` 的對應常數。
 2. **98260**：
    - 在新管理器原始碼上加入相同的 Samsung patch，或確認它本身支援。
-   - 產生配對的 `ksud-<flavor>-pa3q-S9380ZHSFDZL1-kdp`。
-   - `run.sh` 新增該套件的 `case`，寫好 `PAIRED_VER` 和 `KSUD_ASSET`。
+   - 用 `build_ksu.sh ksud ... --flavor <flavor> --profile <ID> --register`
+     產生配對 `ksud` 資產，並把資產 ID 填入設定檔的 `ksud.<flavor>`。
+   - `run.sh` 新增該套件的 `case`，設定 `PAIRED_VER` 和
+     `KSUD_ASSET="$KSUD_98260_<FLAVOR>"`。
    - `MainActivity.java` 的 `MANAGER_VARIANTS` 和 `MANAGER_ALIASES`
      加入新套件和別名；`selectedFlavor()` 加入新 flavor。
 3. **99491**：
-   - 用該管理器版本編譯 android15-6.6 模組，並 patch 成 Samsung 版。
-   - 把模組 hash 加進 `endgame_s26u.c` 白名單。
+   - 用該管理器版本編譯 android15-6.6 模組，並 patch 成 Samsung 版；用
+     `build_ksu.sh module ... --flavor <flavor> --profile <ID> --register`
+     登錄資產，再把資產 ID 填入設定檔的 `modules.<flavor>`。
+   - 執行 `python scripts/gen_profiles.py` 重新產生白名單與 `.env`。
    - 補齊 `ko-syms` 表。
    - `run_99491.sh` 的 `ALL_MANAGERS`、候選套件、`case` 全部加入。
    - `isFlavorPkg()`、`installedPkgForFlavor()`、`resolve99491Manager()`
@@ -193,6 +245,10 @@ python scripts/check_consistency.py --ksu-src <乾淨 KSU 來源> \
 - bindgen panic：設定 `LIBCLANG_PATH` 到 NDK 的 `bin`。
 - vermagic 不符：確認容器內的 `utsrelease.h` 和 `kernel.release`
   已改成目標 release 再編譯。
-- 99491 拒絕模組：檢查 `endgame_s26u.c` 的 SHA-256 是否等於實際模組。
-- 腳本找不到檔案：檢查 `run_99491.sh` 的 `for f in` 清單和
-  `deployNames()` 是否都加入。
+- `gen_profiles.py` 說資產未使用：把 `--register` 登錄的資產 ID 填入對應漏洞
+  設定檔後，再執行 `python scripts/gen_profiles.py`。
+- 99491 拒絕模組：檢查 `assets.json` 的模組 SHA-256、設定檔的
+  `modules.<flavor>` 資產 ID，重新執行 `gen_profiles.py` 與
+  `rebuild_s26u.sh`（`profile_modules.h` 會更新白名單）。
+- 腳本找不到檔案：檢查 `assets.json`、設定檔引用與 `.env` 是否同步，並重新
+  部署 App。

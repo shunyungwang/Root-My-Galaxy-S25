@@ -36,12 +36,15 @@ Kernel offsets derived from `boot.img`:
 
 ## APK
 
-Signed APK: `dist/RootMyGalaxy-S25-v1.0.apk` (included in this repository)
+Signed APK: `dist/RootMyGalaxy-S25-v2.0.0.apk` (included in this repository)
 
-SHA-256: `e4c3b7c4c8b085f592eb36e68c6b0bc8b995d1c9c5844590429fac45d6a0bd8c`
+SHA-256: `afcc45c9b9904a79d7bfa792b94a966611ab159e08b1429358d6df51bdf46d0b`
+
+> Note: this APK was rebuilt after the kernel profile change and has not been
+> tested on a real device yet.
 
 - Package: `com.shunyung.rootmygalaxy.s25`
-- App name: `Root My Galaxy` (version 1.0)
+- App name: `Root My Galaxy` (version 2.0.0)
 - Interface language: English by default; Traditional Chinese toggle in the
   top-right corner
 - UI: dark interface with status card, separate root status and Shizuku
@@ -84,16 +87,18 @@ manager with `allow_shell=1`, grants root, runs the manager's `libksud.so`
 `late-load` userspace stage, and restores enforcing SELinux. The ko-syms
 table is the union of the five modules' undefined symbols plus `init_cred`;
 for ReSukiSU the loader rewrites the `ksu_cred` load in `do_track_throne` to
-`init_cred` so the manager scan can crown the manager. KernelSU v3.3.2 was
-device-tested with both exploits (CVE-2026-98260 and CVE-2026-99491). The
-other non-OneSU 99491 manager pairs are not yet device-tested.
+`init_cred` so the manager scan can crown the manager. An earlier build was
+device-tested with KernelSU v3.3.2 on both exploits (CVE-2026-98260 and
+CVE-2026-99491). The APK rebuilt after the kernel profile change has not been
+tested on a real device yet. The other non-OneSU 99491 manager pairs are not
+yet device-tested.
 
 ## Usage
 
 1. Install and start Shizuku (ADB or wireless debugging authorization).
 2. Install a supported SU manager APK (for 99491: OneSU v3.3.1, KernelSU
    v3.3.1/v3.3.2, KernelSU-Next v3.4.2, or BakaSU/ReSukiSU v4.2.0-rc3).
-3. Install `RootMyGalaxy-S25-v1.0.apk`.
+3. Install `RootMyGalaxy-S25-v2.0.0.apk`.
 4. Open Root My Galaxy, choose the exploit (98260 or 99491) and the manager,
    and tap "One-Tap Root".
 5. After granting Shizuku permission, the flow deploys assets, elevates
@@ -105,8 +110,23 @@ A firmware update usually changes the kernel build. For the files to provide,
 how to extract `boot.img`, and the data to regenerate, see [`docs/system-update.md`](docs/system-update.md).
 To add a new manager or a new version, see
 [`docs/add-manager-version.md`](docs/add-manager-version.md).
-For the design to move kernel data to extensible profile files, see
-[`docs/kernel-profile-design.md`](docs/kernel-profile-design.md).
+Kernel data lives in extensible profile files. For the design and current
+implementation, see [`docs/kernel-profile-design.md`](docs/kernel-profile-design.md).
+
+## Kernel profiles
+
+Kernel and exploit data is in `app/assets/profiles/`: `index.json`,
+`assets.json`, `core/`, `exploit_98260/` and `exploit_99491/`. At startup the
+app reads the profiles, matches `uname -r` exactly against `kernel.release`,
+and refuses to run if no profile matches. The UI and About screen show
+`display_name` and each exploit's `verified` state (`verified=false` shows a
+confirmation dialog first). Asset paths and SHA-256 values exist only in
+`assets.json`; profiles refer to asset IDs. After editing profiles, run
+`python scripts/gen_profiles.py` to regenerate `src/kernel_profile.h`, the
+`.env` files and `poc/99491/src/profile_modules.h`;
+`python scripts/check_consistency.py` checks profiles, generated files,
+scripts and the APK. To add a kernel version, see
+[`docs/system-update.md`](docs/system-update.md).
 
 ## Build from source
 
@@ -116,7 +136,7 @@ On Windows Git Bash:
 bash build_apk.sh
 ```
 
-Output: `dist/RootMyGalaxy-S25-v1.0.apk`
+Output: `dist/RootMyGalaxy-S25-v2.0.0.apk`
 
 Requirements:
 
@@ -132,9 +152,10 @@ locations. The build script creates a local signing key at
 
 ## Notes
 
-- Only kernels with `uname -r` equal to
-  `6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k` are supported. Other
-  kernels are rejected by the app and by `run.sh`.
+- The current profile supports kernels with `uname -r` equal to
+  `6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k`. Other kernels are
+  rejected by the app and by the shell (add profiles to support another
+  kernel; see the system update guide).
 - Keep a copy of the stock `boot.img` and evaluate the risk before use.
 - Some kernel configurations (for example 16 KiB page size or a different
   `k_itimer` slab layout) make the tool stop safely instead of forcing root.

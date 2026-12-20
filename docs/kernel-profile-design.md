@@ -1,8 +1,14 @@
 # Kernel profile configuration design
 
 This file defines the fields, files to change, and migration steps for the
-"move kernel data to extensible profile files" work. It is a design only; no
-code has changed yet.
+"move kernel data to extensible profile files" work. Status: implemented on
+2026-12-20 (all 7 migration steps). Profiles are in `app/assets/profiles/`
+and the generator is `scripts/gen_profiles.py`. Implementation decision that
+differs from this design: when `.env` is absent the shell fails closed with
+`FAIL=missing_profile_env`; it does not keep the old hard-coded file-name
+defaults. The app validates module hashes and `.env` at load time and other
+asset hashes before deployment. The APK rebuilt after this change has not
+been tested on a real device yet.
 
 ## 1. Goals and non-goals
 
@@ -375,7 +381,8 @@ Each step can be a separate commit and keeps current App behavior.
      time, and the old flow still passes.
 4. **Change the 98260 shell**
    - `run.sh` uses `$PAYLOAD_98260` and `$KSUD_98260_*`.
-   - Keep the old defaults when `.env` is absent, for rollback.
+   - When `.env` is absent, refuse with `FAIL=missing_profile_env`; do not
+     keep the old hard-coded file-name defaults.
 5. **Change the App**
    - Add profile and asset table loading and release selection.
    - `TARGET_KERNEL` comes from the core profile list.
@@ -511,9 +518,9 @@ After migration, all of these conditions must hold:
   `s26u_99491` still contains these five hash strings.
 - The current `S9380ZHSFDZL1` 98260 and 99491 profiles both have
   `verified=true`.
-- An APK built with the same S9380 profiles has the same asset names and
-  content as the old version. `dist/RootMyGalaxy-S25-v1.0.apk` differs only by
-  the rebuild time hash.
+- An APK built with the same S9380 profiles keeps the same asset names and
+  content as the old version. The app version is now 2.0.0 and the rebuilt
+  file is `dist/RootMyGalaxy-S25-v2.0.0.apk`.
 - The 98260 and 99491 flows and error codes are unchanged. A wrong kernel is
   still rejected.
 - Test 98260 and 99491 again on a real device. Without a device test result,

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "S9380ZHSFDZL1",
+  "display_name": "SM-S9380 S9380ZHSFDZL1",
+  "device": "SM-S9380",
+  "board": "pa3q",
+  "kernel": {
+    "release": "6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k",
+    "android": 17,
+    "oneui": "One UI 9.0",
+    "boot_img_sha256": "0575441098b11ab8d36112696b7d3d3a4b4f2c4a54c8ecb113c14062dd510bb0"
+  }
+}

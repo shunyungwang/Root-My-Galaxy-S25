@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "profiles": [
+    {
+      "id": "S9380ZHSFDZL1",
+      "core": "core/S9380ZHSFDZL1.json",
+      "exploits": {
+        "98260": "exploit_98260/S9380ZHSFDZL1.json",
+        "99491": "exploit_99491/S9380ZHSFDZL1.json"
+      }
+    }
+  ]
+}

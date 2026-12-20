@@ -6,8 +6,8 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.shunyung.rootmygalaxy.s25"
-    android:versionCode="1"
-    android:versionName="1.0">
+    android:versionCode="2"
+    android:versionName="2.0.0">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="37" />
 
@@ -44,7 +44,7 @@
         <meta-data android:name="x_repository" android:value="Root-My-Galaxy-S25" />
         <meta-data android:name="x_cve" android:value="CVE-2026-98260 + CVE-2026-99491" />
         <meta-data android:name="x_kernel_profile"
-            android:value="6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k" />
+            android:value="see app/assets/profiles/index.json" />
 
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

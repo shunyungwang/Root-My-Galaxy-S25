@@ -31,7 +31,7 @@ KEYSTORE=${KEYSTORE:-$ROOT/.build/shunyung.keystore}
 KS_ALIAS=${KS_ALIAS:-shunyung}
 KS_PASS=${KS_PASS:-android}
 KEY_PASS=${KEY_PASS:-android}
-OUT=${OUT:-$ROOT/dist/RootMyGalaxy-S25-v1.0.apk}
+OUT=${OUT:-$ROOT/dist/RootMyGalaxy-S25-v2.0.0.apk}
 
 WIN_ANDROID_JAR=$(cygpath -m "$ANDROID_JAR")
 WIN_DEPS=$(cygpath -m "$DEPS")

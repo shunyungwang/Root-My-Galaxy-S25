@@ -3,33 +3,57 @@
 # Author: Shunyung Wang.
 #
 # Usage:
-#   scripts/build_ksu.sh module --src DIR --flavor ksuXYZ [--release REL]
+#   scripts/build_ksu.sh module --src DIR --flavor ksuXYZ [--profile ID]
+#                               [--release REL] [--asset-id ID] [--register]
 #                               [--image IMG] [--out FILE] [--work DIR]
-#   scripts/build_ksu.sh ksud   --src DIR --flavor ksuXYZ [--out FILE]
+#   scripts/build_ksu.sh ksud   --src DIR --flavor ksuXYZ [--profile ID]
+#                               [--asset-id ID] [--register] [--out FILE]
 #
 # module: builds android15-6.6 kernelsu.ko in the Docker DDK image, checks the
-#         vermagic, and copies it to app/assets/99491_module_<flavor>.ko.
-# ksud:   builds the Rust ksud for aarch64-linux-android and copies it to
-#         app/assets/ksud-<flavor>-pa3q-S9380ZHSFDZL1-kdp.
+#         vermagic, and writes the module file.  The kernel release comes from
+#         the core profile.  With --register (or --asset-id) the module entry
+#         and its sha256 are added or updated in app/assets/profiles/assets.json;
+#         --asset-id selects the ID.  The 99491 exploit profile must reference
+#         that asset ID in "modules".
+# ksud:   builds the Rust ksud for aarch64-linux-android and writes the file.
+#         With --asset-id (or --register) the ksud entry and sha256 are
+#         updated in app/assets/profiles/assets.json; the 98260 profile's
+#         "ksud" field references the asset ID.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 ASSETS="$ROOT/app/assets"
-DEFAULT_RELEASE="6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k"
+GEN="$ROOT/scripts/gen_profiles.py"
 DEFAULT_IMAGE="ghcr.io/ylarod/ddk-min:android15-6.6-20260828"
 KDIR_IN_IMAGE="/opt/ddk/kdir/android15-6.6"
 
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+if [ -z "${PY:-}" ]; then
+    for cand in python python3 py; do
+        if command -v "$cand" >/dev/null 2>&1 && \
+           "$cand" -c 'import sys' >/dev/null 2>&1; then
+            PY="$cand"
+            break
+        fi
+    done
+fi
+[ -n "${PY:-}" ] || { echo "python not found" >&2; exit 1; }
+
+usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 [ $# -ge 1 ] || usage
+case "$1" in -h|--help) usage ;; esac
 CMD=$1; shift
 
-SRC=""; FLAVOR=""; RELEASE="$DEFAULT_RELEASE"; IMAGE="$DEFAULT_IMAGE"
+SRC=""; FLAVOR=""; PROFILE=""; RELEASE=""; ASSET_ID=""; ASSET_ID_GIVEN=0
+REGISTER=0; IMAGE="$DEFAULT_IMAGE"
 OUT=""; WORK=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --src) SRC=${2:-}; shift 2 ;;
         --flavor) FLAVOR=${2:-}; shift 2 ;;
+        --profile) PROFILE=${2:-}; shift 2 ;;
         --release) RELEASE=${2:-}; shift 2 ;;
+        --asset-id) ASSET_ID=${2:-}; ASSET_ID_GIVEN=1; shift 2 ;;
+        --register) REGISTER=1; shift ;;
         --image) IMAGE=${2:-}; shift 2 ;;
         --out) OUT=${2:-}; shift 2 ;;
         --work) WORK=${2:-}; shift 2 ;;
@@ -39,9 +63,65 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$SRC" ] && [ -d "$SRC" ] || { echo "--src DIR is required" >&2; exit 1; }
 [ -n "$FLAVOR" ] || { echo "--flavor NAME is required" >&2; exit 1; }
+if [ -z "$PROFILE" ]; then
+    PROFILE=$("$PY" "$GEN" --default-profile)
+fi
+
+WANT_REGISTER=0
+if [ "$REGISTER" = 1 ] || [ "$ASSET_ID_GIVEN" = 1 ]; then
+    WANT_REGISTER=1
+fi
+
+lower_profile() { printf '%s' "$PROFILE" | tr 'A-Z' 'a-z'; }
+
+asset_path() {
+    "$PY" "$GEN" --print-asset-path "$1" 2>/dev/null || true
+}
+
+asset_rel() {
+    case "$1" in
+        /*) abs=$1 ;;
+        *) abs="$(pwd)/$1" ;;
+    esac
+    assets_abs=$(cd "$ASSETS" && pwd)
+    rel=${abs#"$assets_abs"/}
+    [ "$rel" != "$abs" ] || return 1
+    printf '%s\n' "$rel"
+}
+
+register_asset() {
+    aid=$1; kind=$2; file=$3; sha=$4
+    rel=$(asset_rel "$file") || {
+        echo "--register needs the output file inside $ASSETS: $file" >&2
+        exit 1
+    }
+    "$PY" "$GEN" --register-asset "$aid" "$kind" "$rel" "$sha"
+}
+
+json_snippet() {
+    aid=$1; kind=$2; rel=$3; sha=$4
+    echo "    \"$aid\": {"
+    echo "      \"kind\": \"$kind\","
+    echo "      \"path\": \"$rel\","
+    echo "      \"sha256\": \"$sha\""
+    echo "    }"
+}
 
 build_module() {
-    OUT=${OUT:-$ASSETS/99491_module_$FLAVOR.ko}
+    if [ -z "$RELEASE" ]; then
+        RELEASE=$("$PY" "$GEN" --print-release "$PROFILE")
+    fi
+    if [ -z "$ASSET_ID" ]; then
+        ASSET_ID="module_99491_${FLAVOR}_$(lower_profile)"
+    fi
+    if [ -z "$OUT" ]; then
+        EXISTING=$(asset_path "$ASSET_ID")
+        if [ -n "$EXISTING" ]; then
+            OUT="$ASSETS/$EXISTING"
+        else
+            OUT="$ASSETS/99491_module_$FLAVOR.ko"
+        fi
+    fi
     WORK=${WORK:-$ROOT/.build/ksu-$FLAVOR}
     command -v docker >/dev/null 2>&1 || { echo "docker not found" >&2; exit 1; }
     rm -rf "$WORK"
@@ -50,7 +130,7 @@ build_module() {
         tar -C "$WORK/src" -xf -
     [ -d "$WORK/src/kernel" ] || { echo "source has no kernel/ directory: $SRC" >&2; exit 1; }
     WIN_WORK=$(cygpath -m "$WORK/src" 2>/dev/null || echo "$WORK/src")
-    echo "Building module $FLAVOR ($RELEASE) in $IMAGE ..."
+    echo "Building module $FLAVOR ($RELEASE, profile $PROFILE) in $IMAGE ..."
     MSYS_NO_PATHCONV=1 docker run --rm --privileged \
         -v "$WIN_WORK:/workspace" -w /workspace/kernel \
         -e "REL=$RELEASE" -e "KDIR=$KDIR_IN_IMAGE" \
@@ -87,14 +167,38 @@ make -j"$(nproc)"
     "$STRIP" --strip-debug "$KO"
     mkdir -p "$(dirname "$OUT")"
     cp -f "$KO" "$OUT"
+    SHA=$(sha256sum "$OUT" | cut -d' ' -f1)
     echo "module: $OUT"
     echo "size: $(wc -c < "$OUT") bytes"
-    echo "sha256: $(sha256sum "$OUT" | cut -d' ' -f1)"
-    echo "Add this hash to MODULE_SHA256_6_6_<FLAVOR> and the 6.6 whitelist in endgame_s26u.c."
+    echo "sha256: $SHA"
+    if [ "$WANT_REGISTER" = 1 ]; then
+        register_asset "$ASSET_ID" module "$OUT" "$SHA"
+        echo "Registered asset '$ASSET_ID'.  Reference it in the 99491 profile:"
+        echo "    \"modules\": { \"$FLAVOR\": \"$ASSET_ID\", ... }"
+        echo "Then rebuild s26u_99491 with scripts/rebuild_s26u.sh."
+    else
+        REL=$(asset_rel "$OUT") || {
+            echo "output must be inside $ASSETS: $OUT" >&2
+            exit 1
+        }
+        echo "Add this entry to app/assets/profiles/assets.json and reference '$ASSET_ID' in the 99491 profile modules:"
+        json_snippet "$ASSET_ID" module "$REL" "$SHA"
+        echo "Or rerun with --register.  Then rebuild s26u_99491 with scripts/rebuild_s26u.sh."
+    fi
 }
 
 build_ksud() {
-    OUT=${OUT:-$ASSETS/ksud-$FLAVOR-pa3q-S9380ZHSFDZL1-kdp}
+    if [ -z "$ASSET_ID" ]; then
+        ASSET_ID="ksud_${FLAVOR}_$(lower_profile)"
+    fi
+    if [ -z "$OUT" ]; then
+        EXISTING=$(asset_path "$ASSET_ID")
+        if [ -n "$EXISTING" ]; then
+            OUT="$ASSETS/$EXISTING"
+        else
+            OUT="$ASSETS/ksud-$FLAVOR-pa3q-$PROFILE-kdp"
+        fi
+    fi
     command -v cargo >/dev/null 2>&1 || { echo "cargo not found" >&2; exit 1; }
     SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/AppData/Local/Android/Sdk}}
     NDK=${ANDROID_NDK_HOME:-$SDK/ndk/29.0.14206865}
@@ -103,7 +207,7 @@ build_ksud() {
     NDK_BIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
     [ -d "$NDK_BIN" ] || { echo "NDK bin not found: $NDK_BIN" >&2; exit 1; }
     [ -f "$SRC/Cargo.toml" ] || { echo "not a KernelSU source tree: $SRC" >&2; exit 1; }
-    echo "Building ksud ($FLAVOR) for aarch64-linux-android ..."
+    echo "Building ksud ($FLAVOR, profile $PROFILE) for aarch64-linux-android ..."
     (
         cd "$SRC"
         PATH="$NDK_BIN:$PATH" \
@@ -115,9 +219,24 @@ build_ksud() {
     mkdir -p "$(dirname "$OUT")"
     cp -f "$BIN" "$OUT"
     chmod 755 "$OUT" 2>/dev/null || true
+    SHA=$(sha256sum "$OUT" | cut -d' ' -f1)
     echo "ksud: $OUT"
     echo "size: $(wc -c < "$OUT") bytes"
-    echo "sha256: $(sha256sum "$OUT" | cut -d' ' -f1)"
+    echo "sha256: $SHA"
+    if [ "$WANT_REGISTER" = 1 ]; then
+        register_asset "$ASSET_ID" ksud "$OUT" "$SHA"
+        echo "Registered asset '$ASSET_ID'.  Reference it in the 98260 profile:"
+        echo "    \"ksud\": { \"$FLAVOR\": \"$ASSET_ID\", ... }"
+        echo "Then regenerate with scripts/gen_profiles.py."
+    else
+        REL=$(asset_rel "$OUT") || {
+            echo "output must be inside $ASSETS: $OUT" >&2
+            exit 1
+        }
+        echo "Add this entry to app/assets/profiles/assets.json and reference '$ASSET_ID' in the 98260 profile ksud map:"
+        json_snippet "$ASSET_ID" ksud "$REL" "$SHA"
+        echo "Or rerun with --asset-id $ASSET_ID --register."
+    fi
 }
 
 case "$CMD" in

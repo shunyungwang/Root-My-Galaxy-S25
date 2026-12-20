@@ -35,12 +35,14 @@ android15-6.6 模組（OneSU、KernelSU v3.3.1／v3.3.2、KernelSU-Next 或 Baka
 
 ## APK
 
-已簽章 APK：`dist/RootMyGalaxy-S25-v1.0.apk`（已包含在本倉庫）
+已簽章 APK：`dist/RootMyGalaxy-S25-v2.0.0.apk`（已包含在本倉庫）
 
-SHA-256：`e4c3b7c4c8b085f592eb36e68c6b0bc8b995d1c9c5844590429fac45d6a0bd8c`
+SHA-256：`afcc45c9b9904a79d7bfa792b94a966611ab159e08b1429358d6df51bdf46d0b`
+
+> 注意：此 APK 為核心設定檔化變更後重建，尚未實機測試。
 
 - 套件：`com.shunyung.rootmygalaxy.s25`
-- 應用程式名稱：`Root My Galaxy`（版本 1.0）
+- 應用程式名稱：`Root My Galaxy`（版本 2.0.0）
 - 介面語言：預設英文，右上角可切換繁體中文
 - 介面：深色系，含狀態卡、分開的 Root 狀態與 Shizuku 狀態、漏洞選單、SU 管理器選單、主要按鈕與執行日誌
 - Root 成功後自動開啟所選的 SU 管理器
@@ -78,16 +80,16 @@ Wacom HID UAF 漏洞會依所選管理器打補丁載入對應模組（`allow_sh
 取得 root，以管理器 `libksud.so` 執行 `late-load` 使用者空間流程，最後恢復
 Enforcing SELinux。ko-syms 表是五個模組 undefined symbols 的聯集加上
 `init_cred`；ReSukiSU 會把 `do_track_throne` 內的 `ksu_cred` 載入改成
-`init_cred`，讓管理器掃描能冊封管理器。KernelSU v3.3.2 已在實機以
-CVE-2026-98260 和 CVE-2026-99491 兩個漏洞測試通過。其他非 OneSU 的 99491
-管理器配對尚未實機驗證。
+`init_cred`，讓管理器掃描能冊封管理器。較早版本曾以 KernelSU v3.3.2 在實機
+測試 CVE-2026-98260 和 CVE-2026-99491 兩個漏洞；本次設定檔化後重建的 APK
+尚未實機測試。其他非 OneSU 的 99491 管理器配對尚未實機驗證。
 
 ## 使用方式
 
 1. 安裝並啟動 Shizuku（ADB 或無線偵錯授權）。
 2. 安裝支援的 SU 管理器 APK（99491 可用 OneSU v3.3.1、KernelSU v3.3.1／v3.3.2、
    KernelSU-Next v3.4.2、BakaSU／ReSukiSU v4.2.0-rc3）。
-3. 安裝 `RootMyGalaxy-S25-v1.0.apk`。
+3. 安裝 `RootMyGalaxy-S25-v2.0.0.apk`。
 4. 開啟 Root My Galaxy，選擇漏洞（98260 或 99491）與管理器，按「一鍵 Root」。
 5. 授權 Shizuku 後，流程會自動部署資產、提權、載入模組並開啟管理器。
 
@@ -96,7 +98,19 @@ CVE-2026-98260 和 CVE-2026-99491 兩個漏洞測試通過。其他非 OneSU 的
 系統更新後核心版本通常會改變。要提供的檔案、如何從韌體包取出 `boot.img`，
 以及要重新產生的資料，請見 [`docs/system-update.zh-TW.md`](docs/system-update.zh-TW.md)。
 要加入新管理器或新版本，請見 [`docs/add-manager-version.zh-TW.md`](docs/add-manager-version.zh-TW.md)（[English](docs/add-manager-version.md)）。
-核心資料設定檔化的設計，請見 [`docs/kernel-profile-design.zh-TW.md`](docs/kernel-profile-design.zh-TW.md)（[English](docs/kernel-profile-design.md)）。
+核心資料設定檔化的設計與目前實作，請見 [`docs/kernel-profile-design.zh-TW.md`](docs/kernel-profile-design.zh-TW.md)（[English](docs/kernel-profile-design.md)）。
+
+## 核心設定檔
+
+核心與漏洞資料位於 `app/assets/profiles/`：`index.json`、`assets.json`、
+`core/`、`exploit_98260/`、`exploit_99491/`。App 啟動時讀取設定檔，以
+`uname -r` 精確比對 `kernel.release`，找不到就拒絕執行；UI 與 About 會顯示
+`display_name` 與各漏洞的 `verified` 狀態（`verified=false` 時會先顯示確認
+對話框）。資產路徑與 SHA-256 只寫在 `assets.json`，設定檔只引用資產 ID。
+改完設定檔後執行 `python scripts/gen_profiles.py` 重新產生
+`src/kernel_profile.h`、`.env` 與 `poc/99491/src/profile_modules.h`；
+`python scripts/check_consistency.py` 會檢查設定檔、產生檔、腳本與 APK。
+新增核心版本請見 [`docs/system-update.zh-TW.md`](docs/system-update.zh-TW.md)。
 
 ## 從原始碼建置
 
@@ -106,7 +120,7 @@ CVE-2026-98260 和 CVE-2026-99491 兩個漏洞測試通過。其他非 OneSU 的
 bash build_apk.sh
 ```
 
-輸出：`dist/RootMyGalaxy-S25-v1.0.apk`
+輸出：`dist/RootMyGalaxy-S25-v2.0.0.apk`
 
 需求：
 
@@ -121,9 +135,9 @@ bash build_apk.sh
 
 ## 注意事項
 
-- 只支援 `uname -r` 等於
-  `6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k` 的核心；其他核心會被
-  App 與 `run.sh` 拒絕。
+- 目前設定檔支援的核心為 `uname -r` 等於
+  `6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k`；其他核心會被 App
+  與 shell 拒絕（可用設定檔新增其他核心，見系統更新指南）。
 - 請保留原廠 `boot.img` 並自行評估風險後再使用。
 - 部分核心設定（例如 16 KiB 頁面大小、`k_itimer` slab 佈局不同）會讓
   工具安全中止，不會強制執行。

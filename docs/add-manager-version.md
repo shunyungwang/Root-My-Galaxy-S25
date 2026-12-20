@@ -9,9 +9,24 @@ Current support:
   BakaSU/ReSukiSU v4.2.0-rc3.
 - 99491 exploit: OneSU v3.3.1, plus all managers of 98260.
 
+Asset paths and SHA-256 values live in `app/assets/profiles/assets.json`.
+Profiles, code and scripts refer to asset IDs only and must not hard-code
+asset file names. The profiles are in `app/assets/profiles/`:
+
+- `index.json`: list of kernel profiles.
+- `assets.json`: kind, path and sha256 of every asset.
+- `core/<ID>.json`: kernel data (release, device model, and so on).
+- `exploit_98260/<ID>.json`: 98260 payload, ksud, offsets and struct.
+- `exploit_99491/<ID>.json`: 99491 profile, ko-syms and module asset IDs.
+
+After you change a profile, run `python scripts/gen_profiles.py` to generate
+`src/kernel_profile.h`, the shell `app/assets/profiles/<ID>.env` file and
+`poc/99491/src/profile_modules.h`.
+
 ## 1. Names and mapping
 
-Each manager has a short flavor name. File names and branches use this name.
+Each manager has a short flavor name. File names, profile keys and branches
+use this name.
 
 | flavor | Manager | Package | Version check |
 |---|---|---|---|
@@ -24,7 +39,15 @@ Each manager has a short flavor name. File names and branches use this name.
 ## 2. Add a new version of an existing manager
 
 Use KernelSU v3.3.2 as the example. Assume the new version is vX.Y.Z and the
-new flavor is `ksuXYZ`. Both the 98260 and 99491 exploits must offer it.
+new flavor is `ksuXYZ`. Both the 98260 and 99491 exploits must offer it. The
+examples use profile ID `S9380ZHSFDZL1`.
+
+If this is a completely new flavor (not only a new version), first add
+`ksuXYZ` to `FLAVORS_98260` or `FLAVORS_99491` in
+`scripts/gen_profiles.py`, and to the matching constants in
+`app/src/com/shunyung/rootmygalaxy/KernelProfiles.java`. The two files must
+agree or `check_consistency.py` fails. Also add the asset ID for `ksuXYZ` to
+`ksud` (98260) and `modules` (99491) in the profile JSON.
 
 ### 2.1 Get the source and the Samsung patch
 
@@ -46,56 +69,72 @@ new flavor is `ksuXYZ`. Both the 98260 and 99491 exploits must offer it.
 In the patched source tree, run:
 
 ```bash
-bash scripts/build_ksu.sh module --src <patched KSU tree> --flavor ksuXYZ
+bash scripts/build_ksu.sh module --src <patched KSU tree> --flavor ksuXYZ --profile S9380ZHSFDZL1 --register
 ```
 
 The script builds in the Docker DDK container
-(`ghcr.io/ylarod/ddk-min:android15-6.6-20260828`). It changes the release to
-`6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k` inside the container,
-sets `CONFIG_KSU=m`, `CONFIG_KSU_SAMSUNG_KDP=y`,
-`CONFIG_KSU_SAMSUNG_RKP=y` and `CONFIG_KSU_SAMSUNG_DEFEX=y`, checks the
-vermagic, writes `app/assets/99491_module_ksuXYZ.ko`, and prints the SHA-256.
-Use `--release`, `--image` or `--out` to change the defaults.
+(`ghcr.io/ylarod/ddk-min:android15-6.6-20260828`). The release comes from the
+core profile's `kernel.release` (`--profile` defaults to the first profile;
+`--release` overrides it). It sets `CONFIG_KSU=m`,
+`CONFIG_KSU_SAMSUNG_KDP=y`, `CONFIG_KSU_SAMSUNG_RKP=y` and
+`CONFIG_KSU_SAMSUNG_DEFEX=y`, checks the vermagic, and writes the module (to
+the path registered for the asset ID, or by default
+`app/assets/99491_module_ksuXYZ.ko`). It prints the SHA-256 and a JSON entry
+for `assets.json`. With `--register`, it adds or updates the `module` entry and
+`sha256` in `assets.json` (default ID
+`module_99491_<flavor>_<lowercase profile>`); `--asset-id` selects another ID.
+It no longer edits `endgame_s26u.c`. Use `--image` or `--out` to change the
+defaults.
 
 ### 2.3 Build `ksud` (for 98260)
 
 In the patched source tree, run:
 
 ```bash
-bash scripts/build_ksu.sh ksud --src <patched KSU tree> --flavor ksuXYZ
+bash scripts/build_ksu.sh ksud --src <patched KSU tree> --flavor ksuXYZ --profile S9380ZHSFDZL1 --register
 ```
 
 The script builds `ksud` for `aarch64-linux-android` with Rust. It sets
-`LIBCLANG_PATH` to the `bin` folder of the NDK and writes
-`app/assets/ksud-<flavor>-pa3q-S9380ZHSFDZL1-kdp`. It prints the SHA-256.
-After the build, confirm the new version with `strings` or version output.
+`LIBCLANG_PATH` to the `bin` folder of the NDK and writes to the registered
+asset path, or by default
+`app/assets/ksud-ksuXYZ-pa3q-S9380ZHSFDZL1-kdp`. With `--register` (or
+`--asset-id <ID>`) it adds or updates the `ksud` entry and `sha256` in
+`assets.json` (default ID `ksud_<flavor>_<lowercase profile>`); without it, it
+only prints the hash and JSON entry. After the build, confirm the new version
+with `strings` or version output.
 
-### 2.4 Update the 99491 module whitelist
+### 2.4 Update the profiles
 
-1. In `poc/99491/src/endgame_s26u.c`, add
-   `#define MODULE_SHA256_6_6_<FLAVOR>` with the module SHA-256.
-2. Add the new hash to the whitelist check (around line 726).
-3. Add the new flavor to the error message.
+1. Put the registered module asset ID in `modules.<flavor>` in
+   `app/assets/profiles/exploit_99491/S9380ZHSFDZL1.json`.
+2. Put the ksud asset ID in `ksud.<flavor>` in
+   `app/assets/profiles/exploit_98260/S9380ZHSFDZL1.json`.
+3. Run `python scripts/gen_profiles.py` to regenerate
+   `src/kernel_profile.h`, `app/assets/profiles/S9380ZHSFDZL1.env` (with the
+   new `KSUD_98260_<FLAVOR>`, `MODULE_99491_<FLAVOR>` and `_SHA256` keys) and
+   the `poc/99491/src/profile_modules.h` whitelist. Do not edit the module
+   hashes in `endgame_s26u.c` by hand.
 
 ### 2.5 Update the 99491 symbol table
 
-After you add the new module to `app/assets/`, run:
+After the profile references the new module and you regenerate, run:
 
 ```bash
 python scripts/update_ko_syms.py --check   # check only, do not write
 python scripts/update_ko_syms.py           # add missing symbols
 ```
 
-The script reads the undefined symbols of every
-`app/assets/99491_module_*.ko` and `app/assets/99491_ksu_module_6.6.bin`.
-For each missing symbol, it takes the address from `S25/symbols.json`, adds
-the entry, sorts the table and updates `symbol_count`. A symbol that is not
-in `symbols.json` is an error. Use `--symbols` to set another JSON file
-and `--syms` to set another ko-syms file.
+The script finds the symbol table from the 99491 profile's `ko_syms_asset`
+through `assets.json`, and reads the undefined symbols of every module in
+`modules` (no filename glob). For each missing symbol, it takes the address
+from `S25/symbols.json`, adds the entry, sorts the table and updates
+`symbol_count`. A symbol that is not in `symbols.json` is an error. Use
+`--symbols` to set another JSON file and `--syms` to set another ko-syms file.
 
 ### 2.6 Rebuild `s26u_99491`
 
-In `S25/CVE-2026-98260-root`, run:
+First confirm that `python scripts/gen_profiles.py` ran, then in
+`S25/CVE-2026-98260-root`, run:
 
 ```bash
 bash scripts/rebuild_s26u.sh
@@ -105,34 +144,43 @@ The script renames `main` in `app/native/ko_patch.c`, compiles the three files
 in `poc/99491/src` and the ko_patch file with NDK clang (flags
 `-O2 -g0 -fPIE -pie -static -pthread`), strips symbols with `llvm-strip`,
 replaces `app/assets/s26u_99491`, and prints the SHA-256.
-Use `POC_DIR`, `KO_PATCH` or `ANDROID_NDK_HOME` to change the paths, or `--out`
-to write to another file.
+`endgame_s26u.c` uses the generated `profile_modules.h` whitelist and has no
+`#define MODULE_SHA256_*`. Use `POC_DIR`, `KO_PATCH` or `ANDROID_NDK_HOME` to
+change the paths, or `--out` to write to another file.
 
-### 2.7 Change the app (`MainActivity.java`)
+### 2.7 Change the app (`MainActivity.java`, `KernelProfiles.java`)
 
 Check and add each item:
 
+- `KernelProfiles.java`: add a new flavor to `FLAVORS_98260`/`FLAVORS_99491`
+  and keep it equal to `scripts/gen_profiles.py`.
 - `MANAGER_NAMES`, `MANAGER_PKGS`: add one row to the 98260 menu.
 - `MANAGER_NAMES_99491`, `MANAGER_PKGS_99491`, `FLAVORS_99491`: add one row
   and its flavor to the 99491 menu.
 - `isFlavorPkg()`: add `case "ksuXYZ": return !onesu && mv.equals("X.Y.Z");`.
 - `installedPkgForFlavor()`: add the new flavor to the same-package branch.
 - `resolve99491Manager()`: add the new flavor to the auto-detect list.
-- `deployNames()`: add the new `ksud-...` for 98260 and the new `.ko` for
-  99491.
 - `selectedFlavor()`: if the ksu branch now holds more than one ksud, add the
   new file to that branch.
+- `deployNames()`: assets are deployed from the active profile and
+  `assets.json`; no file name needs to be added. Change it only for new
+  non-asset runtime files such as `s26u_99491`.
 - About text and error messages: add the new version.
 - Use the label "SU manager" and the name "Root My Galaxy".
 
 ### 2.8 Change the scripts
 
-- `app/assets/run.sh`: add the new version to the `case "$MV"` of the package.
-  Set `PAIRED_VER` and `KSUD_ASSET`. Update the `FAIL=` messages.
+- `app/assets/profile_env.sh` (the `.env` loader shared by `run.sh` and
+  `run_99491.sh`): add `KSUD_98260_<FLAVOR>`, `MODULE_99491_<FLAVOR>` and their
+  `_SHA256` keys for a new flavor.
+- `app/assets/run.sh`: add the new version to `case "$MV"` of the package,
+  set `PAIRED_VER`, and set `KSUD_ASSET="$KSUD_98260_<FLAVOR>"` from `.env` (do
+  not hard-code a file name).
 - `app/assets/run_99491.sh`:
-  - Add the new module file name to the required-file `for f in ...` list.
   - Add `elif [ "$mv" = "X.Y.Z" ]; then flavor=ksuXYZ` to the version check.
-  - Map the flavor to the new module file name in `case "$MGR_FLAVOR"`.
+  - Map the flavor to `MODULE_REL="$MODULE_99491_<FLAVOR>"` in
+    `case "$MGR_FLAVOR"`.
+  - Update the `for f in ...` list only for new non-asset static files.
   - Update the `FAIL=` messages.
 
 ### 2.9 Update docs and build
@@ -141,13 +189,14 @@ Check and add each item:
    module list. If you did not test it on a device, say so.
 2. `THIRD_PARTY_NOTICES.md`: add the license and source of the new module and
    `ksud`.
-3. Run `bash scripts/release_apk.sh`. It builds the APK, updates the APK
-   SHA-256 in both README files with `scripts/sync_apk_sha.py`, and runs all
-   checks.
+3. Run `python scripts/gen_profiles.py` to regenerate, then run
+   `bash scripts/release_apk.sh`. It builds the APK, updates the APK SHA-256 in
+   both README files with `scripts/sync_apk_sha.py`, and runs all checks.
 
 ### 2.10 Check
 
 ```bash
+python scripts/gen_profiles.py --check              # generated files in sync
 python scripts/check_consistency.py                 # all checks
 python scripts/check_consistency.py --skip-apk      # skip APK contents
 python scripts/check_consistency.py --ksu-src <clean KSU tree> \
@@ -156,17 +205,23 @@ python scripts/check_consistency.py --ksu-src <clean KSU tree> \
 
 The checker verifies:
 
+- Profile validation; the field and flavor rules in the app and in
+  `gen_profiles.py` agree; `gen_profiles.py --check` passes.
+- Every `assets.json` path exists, its SHA-256 matches, every reference
+  exists with the right kind, and no asset is unused; profiles contain no
+  asset paths; core, 98260 and 99491 fields stay separate.
 - The 98260 and 99491 manager menus, arrays, flavors and package aliases
   agree.
 - `isFlavorPkg`, `installedPkgForFlavor`, `resolve99491Manager` and
   `selectedFlavor` handle every flavor.
-- Every `KSUD_ASSET` in `run.sh` exists and is deployed by `deployNames()`.
-- Every required file in `run_99491.sh` exists, and every flavor maps to an
-  existing module and can be selected.
-- Every module SHA-256 is in the `endgame_s26u.c` whitelist, and the
-  `s26u_99491` binary contains that hash string.
+- The App and shell scripts contain no hard-coded asset paths or profile IDs;
+  `run.sh` and `run_99491.sh` use `.env` variables, the release check and
+  hash verification.
+- `profile_modules.h` holds only the profile module hashes, `endgame_s26u.c`
+  has no `MODULE_SHA256`, and `s26u_99491` contains every current module hash
+  and no old hash.
 - `ko-syms` has no duplicates, has the right count, matches the profile
-  release, and covers all module undefined symbols.
+  release, and covers all undefined symbols of the profile's modules.
 - `sh -n` passes for every script.
 - Every file in `app/assets` is in the APK with the same content, and both
   README files list the SHA-256 of the APK in `dist/`.
@@ -178,20 +233,27 @@ Test both exploits on a real device. If you did not test, write
 
 Do all steps in section 2, plus:
 
-1. Pick a new flavor name that does not exist yet.
+1. Pick a new flavor name that does not exist yet, and add it to
+   `FLAVORS_98260`/`FLAVORS_99491` in `scripts/gen_profiles.py` and the
+   matching constants in `KernelProfiles.java`.
 2. **98260**:
    - Add the same Samsung patch to the new manager source, or confirm that it
      already supports Samsung KDP/RKP/DEFEX.
-   - Build the paired `ksud-<flavor>-pa3q-S9380ZHSFDZL1-kdp`.
+   - Build the paired `ksud` asset with
+     `build_ksu.sh ksud ... --flavor <flavor> --profile <ID> --register`, and
+     put the asset ID in the profile's `ksud.<flavor>`.
    - Add a `case` for the package in `run.sh`. Set `PAIRED_VER` and
-     `KSUD_ASSET`.
+     `KSUD_ASSET="$KSUD_98260_<FLAVOR>"`.
    - Add the package and its aliases to `MANAGER_VARIANTS` and
      `MANAGER_ALIASES` in `MainActivity.java`. Add the new flavor to
      `selectedFlavor()`.
 3. **99491**:
    - Build the android15-6.6 module from this manager version and patch it
-     for Samsung.
-   - Add the module hash to the `endgame_s26u.c` whitelist.
+     for Samsung; register the asset with
+     `build_ksu.sh module ... --flavor <flavor> --profile <ID> --register`,
+     then put the asset ID in the profile's `modules.<flavor>`.
+   - Run `python scripts/gen_profiles.py` to regenerate the whitelist and
+     `.env`.
    - Complete the `ko-syms` table.
    - Add the manager to `ALL_MANAGERS`, the package candidates and the `case`
      blocks in `run_99491.sh`.
@@ -209,7 +271,11 @@ Do all steps in section 2, plus:
 - bindgen panic: set `LIBCLANG_PATH` to the `bin` folder of the NDK.
 - vermagic mismatch: change `utsrelease.h` and `kernel.release` inside the
   container to the target release before you build.
-- 99491 rejects the module: check that the SHA-256 in `endgame_s26u.c` equals
-  the real module hash.
-- Script cannot find a file: check that both the `for f in` list in
-  `run_99491.sh` and `deployNames()` contain the file.
+- `gen_profiles.py` reports an unused asset: put the asset ID registered by
+  `--register` into the matching exploit profile, then run
+  `python scripts/gen_profiles.py` again.
+- 99491 rejects the module: check the module SHA-256 in `assets.json` and the
+  `modules.<flavor>` asset ID in the profile, then rerun `gen_profiles.py` and
+  `rebuild_s26u.sh` (`profile_modules.h` updates the whitelist).
+- Script cannot find a file: check `assets.json`, the profile references and
+  `.env` are in sync, and redeploy the app.
