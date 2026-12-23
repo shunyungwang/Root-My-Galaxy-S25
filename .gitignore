@@ -12,4 +12,4 @@ __pycache__/
 *.o
 
 # Ship the signed release APK in the repository.
-!/dist/RootMyGalaxy-S25-v2.0.0.apk
+!/dist/RootMyGalaxy-S25-v2.1.0.apk
