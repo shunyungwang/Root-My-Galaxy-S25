@@ -967,30 +967,24 @@ static int stage_install(void)
                     "/data/adb/ksud feature set zygisk_next 1 2>/dev/null",
                     out, sizeof(out), 15000);
 
-    /* Apply module/userspace stages now. late-load should handle this, but on
-     * some OneSU Manager/LKM setups modules still don't activate until a soft reboot.
-     * Running these explicitly (best-effort) makes active modules take effect
-     * in the current session when the kernel supports it. */
-    rc = stage_cmd("/data/adb/ksud post-fs-data", out, sizeof(out), 60000);
-    printf("[ksu] ksud post-fs-data rc=%d\n", rc);
-    rc = stage_cmd("/data/adb/ksud services", out, sizeof(out), 30000);
-    printf("[ksu] ksud services rc=%d: %s\n", rc, out);
-    rc = stage_cmd("/data/adb/ksud boot-completed", out, sizeof(out), 30000);
-    printf("[ksu] ksud boot-completed rc=%d: %s\n", rc, out);
-    (void)stage_cmd("/data/adb/ksud module update 2>/dev/null; "
-                    "/data/adb/ksud module mount 2>/dev/null; "
-                    "/data/adb/ksud metamodule mount 2>/dev/null",
-                    out, sizeof(out), 30000);
-    /* Try to start enabled module service scripts for live activation. */
-    (void)stage_cmd("for d in /data/adb/modules/*; do "
-                    "[ -d \"$d\" ] || continue; "
-                    "[ -f \"$d/disable\" ] && continue; "
-                    "[ -f \"$d/remove\" ] && continue; "
-                    "if [ -f \"$d/service.sh\" ]; then "
-                    "sh \"$d/service.sh\" >/dev/null 2>&1 & fi; "
-                    "done",
-                    out, sizeof(out), 15000);
+    /* late-load already runs handle_updated_modules(), the late-load,
+     * post-mount, service and boot-completed module stages, feature init,
+     * and restarts the manager.  Running post-fs-data/services/boot-completed
+     * again (or starting service.sh ourselves) starts module scripts two or
+     * three times; on a live Android system that can duplicate daemons or
+     * mounts and freeze the device.  Only use the fallback path when
+     * late-load itself failed. */
     if (!late_ok) {
+        rc = stage_cmd("/data/adb/ksud post-fs-data", out, sizeof(out), 60000);
+        printf("[ksu] fallback post-fs-data rc=%d\n", rc);
+        rc = stage_cmd("/data/adb/ksud services", out, sizeof(out), 30000);
+        printf("[ksu] fallback services rc=%d: %s\n", rc, out);
+        rc = stage_cmd("/data/adb/ksud boot-completed", out, sizeof(out), 30000);
+        printf("[ksu] fallback boot-completed rc=%d: %s\n", rc, out);
+        (void)stage_cmd("/data/adb/ksud module update 2>/dev/null; "
+                        "/data/adb/ksud module mount 2>/dev/null; "
+                        "/data/adb/ksud metamodule mount 2>/dev/null",
+                        out, sizeof(out), 30000);
         (void)stage_cmd("nohup /data/adb/ksud sudaemon >/dev/null 2>&1 &",
                         out, sizeof(out), 10000);
     }

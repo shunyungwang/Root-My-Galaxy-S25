@@ -37,9 +37,12 @@ android15-6.6 模組（OneSU Manager、KernelSU v3.3.2 或 KernelSU-Next）。
 
 已簽章 APK：`dist/RootMyGalaxy-S25-v2.1.0.apk`（已包含在本倉庫）
 
-SHA-256：`6f75ac592ee7cf2cc3769948af1c5571fcd4863887a0d4a196321adad257489e`
+SHA-256：`e8130aac6809f45e0156177a9c9aa61aca606cc922ed091e07b24b049740a64d`
 
-> 注意：此 APK 為核心設定檔化變更後重建，尚未實機測試。
+> 注意：本 v2.1.0 建置包含 OneSU Manager 支援修正：兩個 OneSU 模組版本為
+> `32778-6`（不是 `16-6`）、使用官方 OneSU Manager v1.0 憑證、98260 與
+> 99491 管理器選單一致、OneSU `late-load` 成功後不再重跑重複階段，以及
+> 98260 marker page 重試。尚未實機測試。
 
 - 套件：`com.shunyung.rootmygalaxy.s25`
 - 應用程式名稱：`Root My Galaxy`（版本 2.1.0）
@@ -70,7 +73,14 @@ SamTimer payload（`cve-2026-98260-app.so`）：timer UAF → pipe 讀寫 → fa
 work → `call_usermodehelper` → `uhexec` → 配對 KSud late-load；只使用
 Root My Galaxy 提供的配對 `ksud` 資產，其中 OneSU Manager 資產
 （`ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`）內嵌以 OneSU-Manager v1.0 編譯的
-S9380 模組。
+S9380 模組。本 v2.1.0 建置的模組以官方 OneSU Manager v1.0 APK 憑證建置
+（大小 `0x358`、SHA-256
+`bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`），讓
+`track_throne()` 能將 `one.su.kernelsu` 登記為管理器；上游 OneSU Kbuild
+預設憑證與官方釋出的 APK 不符。兩個 OneSU 模組也以 OneSU 版本 32778
+（30000 + 提交數 2778）建置，管理器 `Working` 卡片會顯示 `32778-6`，
+不再是 fallback 的 `16-6`。98260 與 99491 的管理器選單順序統一為：
+OneSU Manager、KernelSU v3.3.2、KernelSU Next。
 
 CVE-2026-99491 會部署 `s26u_99491`、S9380 剖面與符號表
 （`99491-profiles/S9380ZHSFDZL1.*`）、OneSU Manager 模組
@@ -81,9 +91,13 @@ Wacom HID UAF 漏洞會依所選管理器打補丁載入對應模組（`allow_sh
 取得 root，以管理器 `libksud.so` 執行 `late-load` 使用者空間流程，最後恢復
 Enforcing SELinux。ko-syms 表是三個模組 undefined symbols 的聯集加上
 `init_cred`；載入器仍保留備援，對沒有 `ksu_manager_appid` 的模組改寫
-`do_track_throne` 的 `init_cred`。較早版本曾以 KernelSU v3.3.2 在實機測試
-CVE-2026-98260 和 CVE-2026-99491 兩個漏洞；新的 OneSU Manager 支援、移除
-KernelSU v3.3.1 與 BakaSU／ReSukiSU 支援，以及本次重建的 APK 尚未實機測試，
+`do_track_throne` 的 `init_cred`。`s26u_99491` 在 OneSU `late-load` 成功後
+不再執行 `ksud post-fs-data`、`services`、`boot-completed`、模組掛載或模組
+`service.sh`，因為 OneSU 已執行這些階段，重複執行可能造成裝置凍結。
+98260 SamTimer payload 在 marker 候選頁 burst miss 時會對同一候選頁最多重試
+3 次。較早版本曾以 KernelSU v3.3.2 在實機測試 CVE-2026-98260 和
+CVE-2026-99491 兩個漏洞；OneSU Manager 支援、上述修正、移除 KernelSU
+v3.3.1 與 BakaSU／ReSukiSU 支援，以及本次重建的 v2.1.0 APK 尚未實機測試，
 其他 99491 管理器配對也尚未實機驗證。
 
 ## 使用方式
@@ -98,7 +112,7 @@ KernelSU v3.3.1 與 BakaSU／ReSukiSU 支援，以及本次重建的 APK 尚未�
 
 系統更新後核心版本通常會改變。要提供的檔案、如何從韌體包取出 `boot.img`，
 以及要重新產生的資料，請見 [`docs/system-update.zh-TW.md`](docs/system-update.zh-TW.md)。
-要加入新管理器或新版本，請見 [`docs/add-manager-version.zh-TW.md`](docs/add-manager-version.zh-TW.md)（[English](docs/add-manager-version.md)）。
+要加入新管理器或新版本，請見 [`docs/add-manager-version.zh-TW.md`](docs/add-manager-version.zh-TW.md)（[English](docs/add-manager-version.md)）與[`管理器整合檢查清單`](docs/manager-integration-checklist.zh-TW.md)（[English](docs/manager-integration-checklist.md)）。
 核心資料設定檔化的設計與目前實作，請見 [`docs/kernel-profile-design.zh-TW.md`](docs/kernel-profile-design.zh-TW.md)（[English](docs/kernel-profile-design.md)）。
 
 ## 核心設定檔

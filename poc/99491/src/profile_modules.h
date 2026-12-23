@@ -26,7 +26,7 @@ static const struct cve99491_profile_release cve99491_profile_releases[] = {
 };
 
 static const struct cve99491_profile_module cve99491_profile_modules[] = {
-    { "S9380ZHSFDZL1", "onesu", "99491_module_onesu.ko", "2f8d304b0e580f7a39583d79563fa0ee75b09c34f501b4457c542b5b979ae512" },
+    { "S9380ZHSFDZL1", "onesu", "99491_module_onesu.ko", "c618266f2890bb719052c3643f105245f6837a00ec65e730afce6c0b94369b7e" },
     { "S9380ZHSFDZL1", "ksu332", "99491_module_ksu332.ko", "4b62e082fcd230b807474b4efe78c1cfc7f386be4f71258a093cbdb7de6faeeb" },
     { "S9380ZHSFDZL1", "ksun", "99491_module_ksun.ko", "4cf4b4fbe6914194fb126c4df769d9f6fbacd864909f44f6f358933a57d2e166" },
 };

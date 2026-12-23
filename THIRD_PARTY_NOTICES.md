@@ -16,7 +16,7 @@ Included assets:
 
 - `app/assets/cve-2026-98260-app.so`
   (source: `artifacts/pa3q-S9380ZHSFDZL1/cve-2026-98260-app.so`,
-  SHA-256 `9cd1958da90053d5a7acc7f305ddaff49494611d0b020900ee12477537f674e5`)
+  SHA-256 `83ebc87a2ce249aacde100626642a81170d76f7501514c516910cd6b5c5efb8a`)
 - `app/assets/ksud-ksu332-pa3q-S9380ZHSFDZL1-kdp`
   (built from KernelSU v3.3.2 with `KernelSU-v3.3.2-samsung-kdp-rkp-defex.patch`,
   embedding the S9380 kdp module below;
@@ -27,7 +27,7 @@ Included assets:
 - `app/assets/ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`
   (built from OneSU-Manager v1.0 with the S9380 module embedded at
   `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`;
-  SHA-256 `cd658bc1a2ce2cffe9a674fa568751fa714714a35f0d7e4a464357e91ebaaa35`)
+  SHA-256 `534f3022168593caf4cb1988dfb9319c90b5c2edcc9b8966323f0d4e55612ada`)
 - `app/assets/99491_module_ksu332.ko`
   (built from KernelSU v3.3.2 with `KernelSU-v3.3.2-samsung-kdp-rkp-defex.patch`
   for `6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k`;
@@ -39,7 +39,7 @@ Included assets:
   (built from OneSU-Manager v1.0 with
   `poc/99491/patches/onesu-rkp-far-jump.patch` and
   `poc/99491/patches/onesu-manager-kbuild-include.patch`;
-  SHA-256 `2f8d304b0e580f7a39583d79563fa0ee75b09c34f501b4457c542b5b979ae512`)
+  SHA-256 `c618266f2890bb719052c3643f105245f6837a00ec65e730afce6c0b94369b7e`)
 
 The KernelSU v3.3.2 module and paired `ksud` are built from
 [tiann/KernelSU](https://github.com/tiann/KernelSU) v3.3.2 (GPL-2.0) with the

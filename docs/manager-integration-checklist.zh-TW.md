@@ -1,0 +1,177 @@
+# 管理器整合檢查清單與 OneSU 問題記錄
+
+本文件記錄 v2.1.0 建置修正的 OneSU Manager v1.0 問題，以及以後新增管理器或
+更新管理器版本時必須重複檢查的項目。請搭配 `docs/add-manager-version.zh-TW.md`
+一起閱讀。
+
+## v2.1.0 修正的 OneSU Manager v1.0 問題
+
+### 1. 98260 取得 Root 後，OneSU Manager 顯示「尚未安裝」
+
+原因：
+
+- OneSU `kernel/Kbuild` 的預設憑證大小與 hash 是上游值（`0x30c` 與
+  `14296df529682e1ada0a4a37f2cab5751f0951706051435394d597168f45dd8b`），
+  與官方釋出的 OneSU Manager v1.0 APK 不符。
+- 98260 流程載入模組後由 `track_throne()` 尋找並登記管理器。
+  `track_throne()` 會比對已安裝管理器套件的簽章與模組內設定的預期憑證；
+  不符時 `ksu_manager_appid` 保持無效，管理器就看不到已載入的模組。
+- 99491 流程透過 `ko_patch` 直接寫入 `ksu_manager_appid`，所以即使模組憑證
+  錯誤，99491 仍可能正常運作，容易讓開發時忽略這個問題。
+
+v2.1.0 修正方式：
+
+- 官方 OneSU Manager v1.0 APK 資訊：
+  - 套件：`one.su.kernelsu`（別名 `one.su.kernelsu.pr`）
+  - 憑證 DER 大小：`0x358`（856 bytes）
+  - 憑證 SHA-256：
+    `bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`
+- 建置 OneSU 模組時傳入：
+  `KSU_PACKAGE_NAME=one.su.kernelsu`、`KSU_EXPECTED_SIZE=0x358`、
+  `KSU_EXPECTED_HASH=bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`。
+- 把去符號後的模組複製到
+  `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`，再用
+  `KSU_PACKAGE_NAME=one.su.kernelsu` 重建 `ksud-onesu`；不要沿用內嵌舊模組的
+  `ksud`。
+- 98260 的 `ksud-onesu` 資產（`ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`）與 99491 的
+  模組資產（`app/assets/99491_module_onesu.ko`）都要換成正確模組，更新
+  `assets.json`，重新產生設定檔，重建 `s26u_99491`，最後重建 APK。
+
+### 2. OneSU Manager 顯示 `Version: 16-6` 而不是 `32778-6`
+
+原因：
+
+- `Working` 下方的版本字串是「模組 `KSU_VERSION`-UAPI 版本」。
+- OneSU v1.0 的 `KSU_VERSION = 30000 + git 提交數`；提交數 2778 時為
+  `32778`，UAPI 為 `6`，所以正確字串是 `32778-6`。
+- 在沒有 `.git` 的原始碼目錄建置時，OneSU `kernel/Kbuild` 會退回
+  `-DKSU_VERSION=16`，管理器就顯示 `16-6`。
+- 截圖中的核心版本字串（開發者 S26 Ultra 的 `6.12.69-android16-6`）是另一回事。
+  S25 的核心字串是 `6.6.127-android15-8-...`；只有 `Working` 的 Version 要一致
+  為 `32778-6`。
+
+v2.1.0 修正方式：
+
+- 在 `make` 傳入 `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`，或在提交數
+  相同的 git 目錄建置。
+- 確認建置 log 出現 `-- KernelSU version: 32778`。
+- 反組譯去符號後 `.ko` 的 `do_get_info`：
+  `llvm-objdump -d --disassemble-symbols=do_get_info kernelsu.ko` 應看到
+  `mov w11, #0x800a // =32778` 與 `stp w11, w20, [sp, #8]`（version 與
+  flags）；同一函式附近也會寫入 UAPI `6`。
+- 確認 `.ko` 內含 `one.su.kernelsu` 與官方憑證 SHA-256；98260 內嵌模組與
+  99491 模組都要用相同參數重建。
+
+### 3. 99491 取得 OneSU Root 後當機或凍結
+
+原因：`endgame_s26u.c` 在 `ksud late-load` 成功後又重跑 OneSU 的
+`post-fs-data`、`services`、`boot-completed`、模組掛載與 `service.sh`；
+OneSU 本身已執行這些階段。
+
+v2.1.0 修正方式：只有 `!late_ok` 時才執行上述階段、模組掛載、`service.sh` 與
+`sudaemon`。`late-load` 成功後不再重跑。
+
+### 4. 98260 marker 候選頁 burst miss 後失敗
+
+原因：payload 在一次 burst miss 後就直接跳過該候選頁。
+
+v2.1.0 修正方式：對同一候選頁最多重試 3 次 reclaim，並重試 bootstrap，不再
+立即跳到下一頁。
+
+### 5. 98260 與 99491 管理器選單順序不同
+
+v2.1.0 修正方式：兩個漏洞的選單順序與標籤統一為：自動偵測、OneSU Manager
+v1.0、KernelSU v3.3.2、KernelSU Next v3.4.2。舊版 98260 儲存的選單順序以
+`PREF_MANAGER_98260_ORDER` 遷移。`check_consistency.py` 會在兩邊選單不一致時
+失敗。
+
+## 新增或更新管理器的檢查清單
+
+### A. 建置前先收集管理器資訊
+
+- 固定要支援的管理器 APK 版本與原始碼 commit。
+- 記錄套件名稱與別名（例如 `.pr`）、`versionName`、`versionCode`、UAPI 版本
+  及預期顯示版本字串。
+- 從官方 APK 取出簽章憑證 DER 大小與 SHA-256：
+  `apksigner verify --print-certs <apk>` 或 `openssl`。
+- 記錄 `KSU_VERSION`（OneSU 為 `30000 + 提交數`），並確認原始碼沒有 `.git`
+  時 Kbuild 是否會退回預設值。
+- 確認管理器對模組的要求：套件名稱、UAPI、憑證檢查，以及是否靠
+  `track_throne()` 驗證簽章。
+
+### B. 建置並驗證模組
+
+- 套用 Samsung KDP/RKP/DEFEX patch，帶入目標核心 release。
+- 建置時傳入管理器套件名稱、預期憑證大小/hash；原始碼沒有 `.git` 時也要明示
+  版本變數。
+- 去符號後記錄 SHA-256，並確認：
+  - 建置 log 印出正確的 `KernelSU version`；
+  - `.ko` 內含管理器套件名稱與憑證 hash；
+  - `do_get_info` 內有正確的版本常數；
+  - vermagic 與設定檔核心 release 一致。
+- 98260 的 `ksud` 要先把新模組複製到
+  `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko` 再建置，使用相同的
+  `KSU_PACKAGE_NAME`，並確認內嵌的是新模組。
+- 99491 模組也要用相同原始碼與參數重建。不要因為 99491 可用就認為憑證正確。
+
+`scripts/build_ksu.sh` 對 `--flavor onesu` 會自動執行這些檢查：傳入
+`KSU_PACKAGE_NAME=one.su.kernelsu`、`KSU_EXPECTED_SIZE=0x358`、
+`KSU_EXPECTED_HASH=bc0cca2c...`、`KSU_GIT_VERSION_VALID=1`、
+`KSU_GIT_VERSION=2778`，建置後用 `scripts/onesu_module_check.py` 檢查產生的
+模組；建置 `ksud` 前檢查要內嵌的模組，建置後再解出 `ksud` 內的嵌入模組檢查。
+版本不是 32778 或套件／憑證不符時會直接失敗。
+
+### C. 更新資產與產生檔
+
+1. 更新 `app/assets/profiles/assets.json` 的 `ksud` 與 `module` 兩筆資料。
+2. 若有新增資產 ID 或 flavor，更新對應設定檔 JSON。
+3. 依序執行：
+   ```bash
+   python scripts/gen_profiles.py
+   python scripts/update_ko_syms.py --check
+   bash scripts/rebuild_s26u.sh
+   python scripts/gen_profiles.py --check
+   bash scripts/release_apk.sh
+   ```
+4. 不要手動修改 `endgame_s26u.c` 的模組 hash 或 `profile_modules.h` 白名單；
+   它們由 `gen_profiles.py` 產生。
+5. `check_consistency.py` 也會用 `onesu_module_check.py` 檢查兩個 OneSU 模組
+   （99491 的 `.ko` 與從 `ksud-onesu` 解出的內嵌模組）；版本不是 32778 或缺少
+   官方憑證時會失敗。
+6. 更新 `README.md`、`README.zh-TW.md`、`THIRD_PARTY_NOTICES.md`、docs 與
+   Release notes，寫明預期版本字串與資產 hash。
+
+### D. 實機測試
+
+每個漏洞都要測試並確認：
+
+- Root 成功且管理器自動開啟。
+- OneSU Manager 顯示 `Working` 與 `Version: 32778-6`（或新的預期版本字串），
+  不顯示「尚未安裝」，也不顯示 `16-6`。
+- 99491 取得 Root 後不當機、不凍結。
+- 所有支援管理器的選單、自動偵測與順序都正常。
+- 未實機測試的路徑要在文件與 Release notes 明說「尚未實機測試」。
+
+### E. 既有管理器推出新版本時
+
+不要只改套件/版本判斷或換 APK，要重做：
+
+1. 重新取得新版本的憑證大小/hash、versionName/versionCode 與 UAPI。
+2. 重算預期模組版本（OneSU 為 `30000 + 提交數`）。
+3. 重套 Samsung patch，並用新的套件/憑證/版本參數重建 **98260 內嵌於 ksud 的
+   模組** 與 **99491 模組**。
+4. 更新兩個資產項目與 hash，重新產生設定檔，重建 `s26u_99491`、重建 APK，
+   並跑完全部檢查。
+5. 更新 `docs/add-manager-version.zh-TW.md` 的管理器表格、本檢查清單、兩份
+   README 與 Release notes。
+
+## 症狀與原因對照表
+
+| 症狀 | 可能原因 | 修正方式 |
+|---|---|---|
+| 98260 Root 成功但管理器顯示「尚未安裝」 | 模組憑證與官方管理器 APK 不符 | 用官方 `KSU_EXPECTED_SIZE`／`KSU_EXPECTED_HASH` 重建模組與 `ksud` 內嵌模組 |
+| OneSU 顯示 `Version: 16-6` | 沒有 `.git`，Kbuild 退回預設版本 | 傳入 `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`，並檢查 log 與 `do_get_info` |
+| 99491 取得 OneSU Root 後凍結 | OneSU 階段與 `service.sh` 被重複執行 | 只在 `!late_ok` 時執行 |
+| 找不到 OneSU 套件 | `.ko` 的套件名稱或憑證 hash 錯誤 | 檢查 `KSU_PACKAGE_NAME`、`.ko` 內的 `one.su.kernelsu` 與憑證 SHA-256 |
+| 98260／99491 選單不同 | 只更新了一邊的選單陣列 | 兩邊陣列與標籤保持一致，執行 `check_consistency.py` |
+| 重建後 99491 拒絕模組 | `assets.json`、設定檔或 `s26u_99491` 白名單過期 | 重新產生設定檔並重跑 `rebuild_s26u.sh` |

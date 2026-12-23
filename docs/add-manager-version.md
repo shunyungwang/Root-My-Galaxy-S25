@@ -3,6 +3,11 @@
 This file explains which files to change and which assets to rebuild when you
 add a new version (for example KernelSU v3.3.3) or a new manager (a new SU app).
 
+Before you change a manager, also read
+[`manager-integration-checklist.md`](manager-integration-checklist.md). It
+records the OneSU Manager v1.0 problems fixed in v2.1.0 and the checks that
+must pass so those problems do not return.
+
 Current support:
 
 - 98260 exploit: OneSU Manager v1.0, KernelSU v3.3.2, KernelSU-Next v3.4.2.
@@ -81,7 +86,10 @@ for `assets.json`. With `--register`, it adds or updates the `module` entry and
 `sha256` in `assets.json` (default ID
 `module_99491_<flavor>_<lowercase profile>`); `--asset-id` selects another ID.
 It no longer edits `endgame_s26u.c`. Use `--image` or `--out` to change the
-defaults.
+defaults. For `--flavor onesu`, the script passes the OneSU package, official
+certificate size/hash and `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778` to
+`make`, then runs `scripts/onesu_module_check.py`; it fails if the module
+version is not 32778 or the package/certificate is wrong.
 
 ### 2.3 Build `ksud` (for 98260)
 
@@ -98,7 +106,10 @@ asset path, or by default
 `--asset-id <ID>`) it adds or updates the `ksud` entry and `sha256` in
 `assets.json` (default ID `ksud_<flavor>_<lowercase profile>`); without it, it
 only prints the hash and JSON entry. After the build, confirm the new version
-with `strings` or version output.
+with `strings` or version output. For `--flavor onesu`, the script sets
+`KSU_PACKAGE_NAME=one.su.kernelsu`, checks the module to embed before the
+build, and checks the module extracted from the built `ksud` afterwards; it
+fails if the version is not 32778 or the certificate is wrong.
 
 ### 2.4 Update the profiles
 
@@ -273,7 +284,31 @@ Do all steps in section 2, plus:
   package is `one.su.kernelsu`. Before building the paired `ksud`, copy the
   built module to `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`,
   run the upstream `scripts/setup_cargo_config.py --ndk-root <NDK>`, and
-  build with `KSU_PACKAGE_NAME=one.su.kernelsu`. License: GPL-3.0.
+  build with `KSU_PACKAGE_NAME=one.su.kernelsu`. License: GPL-3.0. The official
+  OneSU Manager v1.0 release APK certificate is size `0x358` and SHA-256
+  `bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`; pass
+  those as `KSU_EXPECTED_SIZE` and `KSU_EXPECTED_HASH` when building the
+  module, because the upstream Kbuild defaults do not match the release APK
+  and late-load cannot crown the manager without the correct values. Also
+  pass `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778` (or build in a git
+  checkout with 2778 commits) so the module reports version `32778`; without
+  `.git`, Kbuild falls back to version `16` and the manager shows `16-6`.
+- 98260 root succeeds but the manager says "not installed": the module
+  certificate does not match the released manager APK. 98260 checks it in
+  `track_throne()`; 99491 writes `ksu_manager_appid` through `ko_patch` and
+  can hide the mismatch. Rebuild both the module and the module embedded in
+  `ksud` with the official certificate (`KSU_EXPECTED_SIZE`,
+  `KSU_EXPECTED_HASH`), update `assets.json`, run `gen_profiles.py`, rebuild
+  `s26u_99491`, and rebuild the APK.
+- OneSU shows `Version: 16-6` instead of `32778-6`: rebuild with
+  `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`, confirm the build log says
+  `KernelSU version: 32778`, and check `do_get_info` in the `.ko`.
+- Device freezes after OneSU 99491 root: do not run OneSU stages, module
+  mounts, or `service.sh` again after `late-load` succeeds; run them only in
+  the `!late_ok` fallback.
+- 98260 and 99491 menus differ: keep both menu arrays, labels and order
+  identical; `check_consistency.py` checks this. Update
+  `PREF_MANAGER_98260_ORDER` migration if the saved order changes.
 - bindgen panic: set `LIBCLANG_PATH` to the `bin` folder of the NDK.
 - vermagic mismatch: change `utsrelease.h` and `kernel.release` inside the
   container to the target release before you build.

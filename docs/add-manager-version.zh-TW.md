@@ -3,6 +3,11 @@
 本文件說明以後要加入新版本（例如 KernelSU v3.3.3）或新管理器
 （例如新的 SU App）時，要修改的檔案和要重新產生的資產。
 
+修改管理器前，也請先讀
+[`manager-integration-checklist.zh-TW.md`](manager-integration-checklist.zh-TW.md)。
+裡面記錄 v2.1.0 修正的 OneSU Manager v1.0 問題，以及避免同樣問題再次發生的
+檢查項目。
+
 目前支援：
 
 - 98260 漏洞：OneSU Manager v1.0、KernelSU v3.3.2、KernelSU-Next v3.4.2。
@@ -74,6 +79,9 @@ bash scripts/build_ksu.sh module --src <KSU 來源目錄> --flavor ksuXYZ --prof
 更新 `assets.json` 的 `module` 項目與 `sha256`（預設 ID
 `module_99491_<flavor>_<profile 小寫>`），也可用 `--asset-id` 指定 ID。
 它不再修改 `endgame_s26u.c`。可用 `--image`、`--out` 覆寫預設值。
+`--flavor onesu` 會傳入 OneSU 套件、官方憑證大小/hash 與
+`KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`，建置後執行
+`scripts/onesu_module_check.py`；版本不是 32778 或套件／憑證不符時會失敗。
 
 ### 3. 編譯 98260 用 `ksud`
 
@@ -88,7 +96,9 @@ bash scripts/build_ksu.sh ksud --src <KSU 來源目錄> --flavor ksuXYZ --profil
 `app/assets/ksud-ksuXYZ-pa3q-S9380ZHSFDZL1-kdp`。加 `--register`（或
 `--asset-id <ID>`）會新增／更新 `assets.json` 的 `ksud` 項目與 `sha256`，
 預設 ID 為 `ksud_<flavor>_<profile 小寫>`；不加時只印出 hash 與 JSON 項目。
-建置後請用 `strings` 或版本資訊確認是新版本。
+建置後請用 `strings` 或版本資訊確認是新版本。`--flavor onesu` 會設定
+`KSU_PACKAGE_NAME=one.su.kernelsu`，建置前檢查要內嵌的模組，建置後檢查從
+`ksud` 解出的內嵌模組；版本不是 32778 或憑證不符時會失敗。
 
 ### 4. 更新設定檔
 
@@ -246,7 +256,27 @@ python scripts/check_consistency.py --ksu-src <乾淨 KSU 來源> \
   `one.su.kernelsu`。編譯配對 `ksud` 前，先把編好的模組複製到
   `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`，執行上游的
   `scripts/setup_cargo_config.py --ndk-root <NDK>`，並以
-  `KSU_PACKAGE_NAME=one.su.kernelsu` 建置。授權為 GPL-3.0。
+  `KSU_PACKAGE_NAME=one.su.kernelsu` 建置。授權為 GPL-3.0。官方 OneSU
+  Manager v1.0 釋出 APK 的憑證大小為 `0x358`、SHA-256 為
+  `bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`；
+  建置模組時需傳入 `KSU_EXPECTED_SIZE` 與 `KSU_EXPECTED_HASH`，因為上游
+  Kbuild 預設值與官方 APK 不符，沒帶正確值時 late-load 無法登記管理器。
+  另外建置模組時要傳入 `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`（或在
+  有 2778 個提交的 git 目錄建置），讓模組版本為 `32778`；沒有 `.git` 時
+  Kbuild 會退回版本 `16`，管理器會顯示 `16-6`。
+- 98260 Root 成功但管理器顯示「尚未安裝」：模組憑證與官方管理器 APK 不符。
+  98260 由 `track_throne()` 驗證；99491 透過 `ko_patch` 直接寫入
+  `ksu_manager_appid`，可能掩蓋這個問題。請用官方憑證參數
+  （`KSU_EXPECTED_SIZE`、`KSU_EXPECTED_HASH`）重建模組與 `ksud` 內嵌模組，
+  更新 `assets.json`，執行 `gen_profiles.py`，重建 `s26u_99491` 與 APK。
+- OneSU 顯示 `Version: 16-6` 而非 `32778-6`：以
+  `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778` 重建，確認建置 log 印出
+  `KernelSU version: 32778`，並檢查 `.ko` 的 `do_get_info`。
+- 99491 取得 OneSU Root 後凍結：`late-load` 成功後不要再執行 OneSU 階段、
+  模組掛載或 `service.sh`，只在 `!late_ok` fallback 執行。
+- 98260 與 99491 選單不同：兩邊的選單陣列、標籤與順序要一致，
+  `check_consistency.py` 會檢查；若儲存的選單順序改變，要更新
+  `PREF_MANAGER_98260_ORDER` 遷移。
 - bindgen panic：設定 `LIBCLANG_PATH` 到 NDK 的 `bin`。
 - vermagic 不符：確認容器內的 `utsrelease.h` 和 `kernel.release`
   已改成目標 release 再編譯。

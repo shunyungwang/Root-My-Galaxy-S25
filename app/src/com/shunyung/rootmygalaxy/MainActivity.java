@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
     private static final String PREF_EXPLOIT = "exploit";
     private static final String PREF_MANAGER_98260 = "manager_98260";
     private static final String PREF_MANAGER_99491 = "manager_99491";
+    private static final String PREF_MANAGER_98260_ORDER = "manager_98260_order";
     private static final String[] BASE_ASSETS = {
             "magicroot", "run.sh", "profile_env.sh", "clean.sh", "root_stage.sh",
             "boot-info.txt"
@@ -85,15 +86,15 @@ public class MainActivity extends Activity {
     private static final String[] EXPLOIT_MODES = {"98260", "99491"};
     private static final String[] MANAGER_NAMES = {
             "",
+            "OneSU Manager v1.0",
             "KernelSU v3.3.2",
             "KernelSU Next v3.4.2",
-            "OneSU Manager v1.0",
     };
     private static final String[] MANAGER_PKGS = {
             "auto",
+            "one.su.kernelsu",
             "me.weishu.kernelsu",
             "com.rifsxd.ksunext",
-            "one.su.kernelsu",
     };
     // Variants for each row above (.pr builds, alias packages).
     private static final String[][] MANAGER_VARIANTS = {
@@ -506,6 +507,16 @@ public class MainActivity extends Activity {
         String savedExploit = bootPrefs.getString(PREF_EXPLOIT, "98260");
         int startExploit = "99491".equals(savedExploit) ? 1 : 0;
         manager98260Pos = bootPrefs.getInt(PREF_MANAGER_98260, 0);
+        if (bootPrefs.getInt(PREF_MANAGER_98260_ORDER, 0) < 2) {
+            // Older 98260 menu order: auto, KernelSU v3.3.2, KernelSU Next, OneSU.
+            if (manager98260Pos == 1) manager98260Pos = 2;
+            else if (manager98260Pos == 2) manager98260Pos = 3;
+            else if (manager98260Pos == 3) manager98260Pos = 1;
+            bootPrefs.edit()
+                    .putInt(PREF_MANAGER_98260, manager98260Pos)
+                    .putInt(PREF_MANAGER_98260_ORDER, 2)
+                    .apply();
+        }
         if (manager98260Pos < 0 || manager98260Pos >= MANAGER_PKGS.length)
             manager98260Pos = 0;
         manager99491Pos = bootPrefs.getInt(PREF_MANAGER_99491, 0);
@@ -675,7 +686,10 @@ public class MainActivity extends Activity {
         }
         if (position <= 0 || position >= MANAGER_PKGS.length)
             return t("自動偵測已安裝的 SU 管理器", "Auto-detect installed SU manager");
-        return MANAGER_NAMES[position] + "  ·  " + MANAGER_PKGS[position];
+        String extra = "";
+        if (position == 2)
+            extra = zh() ? "（官方版）" : " (official)";
+        return MANAGER_NAMES[position] + "  ·  " + MANAGER_PKGS[position] + extra;
     }
 
     private String exploitLabel(int position) {

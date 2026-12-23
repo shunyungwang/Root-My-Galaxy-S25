@@ -37,10 +37,13 @@ Kernel offsets derived from `boot.img`:
 
 Signed APK: `dist/RootMyGalaxy-S25-v2.1.0.apk` (included in this repository)
 
-SHA-256: `6f75ac592ee7cf2cc3769948af1c5571fcd4863887a0d4a196321adad257489e`
+SHA-256: `e8130aac6809f45e0156177a9c9aa61aca606cc922ed091e07b24b049740a64d`
 
-> Note: this APK was rebuilt after the kernel profile change and has not been
-> tested on a real device yet.
+> Note: this v2.1.0 build includes fixes for OneSU Manager support: both
+> OneSU modules report version `32778-6` (not `16-6`), use the official
+> OneSU Manager v1.0 certificate, the 98260 and 99491 manager menus match,
+> OneSU `late-load` no longer runs duplicate stages, and 98260 retries
+> marker page reclamation. It has not been tested on a real device yet.
 
 - Package: `com.shunyung.rootmygalaxy.s25`
 - App name: `Root My Galaxy` (version 2.1.0)
@@ -74,7 +77,15 @@ for `pa3q-S9380ZHSFDZL1` (`cve-2026-98260-app.so`): timer UAF -> pipe
 read/write -> fake work -> `call_usermodehelper` -> `uhexec` -> paired KSud
 late-load. Only the Root My Galaxy paired `ksud` assets are used; the
 OneSU Manager asset (`ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`) embeds the S9380
-module built from OneSU-Manager v1.0.
+module built from OneSU-Manager v1.0. In this v2.1.0 build the OneSU module
+is built with the official OneSU Manager v1.0 certificate (`0x358`, SHA-256
+`bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`) so
+`track_throne()` can crown `one.su.kernelsu`; the upstream OneSU Kbuild
+default certificate values did not match the released APK. Both OneSU
+modules are also built with OneSU version 32778 (30000 + commit count
+2778), so the manager's `Working` card shows `32778-6` instead of the `16-6`
+fallback. The 98260 and 99491 manager menus use the same order: OneSU
+Manager, KernelSU v3.3.2, KernelSU Next.
 
 For CVE-2026-99491 the app deploys `s26u_99491`, the S9380 profile and symbol
 table (`99491-profiles/S9380ZHSFDZL1.*`), the OneSU Manager module
@@ -86,11 +97,17 @@ exploit patches the module selected for the installed manager with
 userspace stage, and restores enforcing SELinux. The ko-syms table is the
 union of the three modules' undefined symbols plus `init_cred`; the loader
 also keeps a fallback `init_cred` rewrite for `do_track_throne` on modules
-without `ksu_manager_appid`. An earlier build was device-tested with
-KernelSU v3.3.2 on both exploits (CVE-2026-98260 and CVE-2026-99491). The
-new OneSU Manager support, the removal of KernelSU v3.3.1 and BakaSU /
-ReSukiSU support, and the rebuilt APK have not been tested on a real device
-yet; the other 99491 manager pairs are not yet device-tested.
+without `ksu_manager_appid`. After a successful OneSU `late-load`,
+`s26u_99491` no longer runs `ksud post-fs-data`, `services`, `boot-completed`,
+module mounts, or module `service.sh` scripts, because OneSU already runs
+those stages and the duplicate runs could freeze the device. The 98260
+SamTimer payload now retries marker page reclamation up to three times on
+the same candidate after a burst miss. An earlier build was device-tested
+with KernelSU v3.3.2 on both exploits (CVE-2026-98260 and CVE-2026-99491).
+The OneSU Manager support, the fixes above, the removal of KernelSU v3.3.1
+and BakaSU / ReSukiSU support, and this rebuilt v2.1.0 APK have not been
+tested on a real device yet; the other 99491 manager pairs are not yet
+device-tested.
 
 ## Usage
 
@@ -108,7 +125,8 @@ yet; the other 99491 manager pairs are not yet device-tested.
 A firmware update usually changes the kernel build. For the files to provide,
 how to extract `boot.img`, and the data to regenerate, see [`docs/system-update.md`](docs/system-update.md).
 To add a new manager or a new version, see
-[`docs/add-manager-version.md`](docs/add-manager-version.md).
+[`docs/add-manager-version.md`](docs/add-manager-version.md) and the
+[`manager integration checklist`](docs/manager-integration-checklist.md).
 Kernel data lives in extensible profile files. For the design and current
 implementation, see [`docs/kernel-profile-design.md`](docs/kernel-profile-design.md).
 

@@ -4,12 +4,12 @@
     "payload_98260_s9380zhsfdzl1": {
       "kind": "payload",
       "path": "cve-2026-98260-app.so",
-      "sha256": "9cd1958da90053d5a7acc7f305ddaff49494611d0b020900ee12477537f674e5"
+      "sha256": "83ebc87a2ce249aacde100626642a81170d76f7501514c516910cd6b5c5efb8a"
     },
     "ksud_onesu_s9380zhsfdzl1": {
       "kind": "ksud",
       "path": "ksud-onesu-pa3q-S9380ZHSFDZL1-kdp",
-      "sha256": "cd658bc1a2ce2cffe9a674fa568751fa714714a35f0d7e4a464357e91ebaaa35"
+      "sha256": "534f3022168593caf4cb1988dfb9319c90b5c2edcc9b8966323f0d4e55612ada"
     },
     "ksud_ksu332_s9380zhsfdzl1": {
       "kind": "ksud",
@@ -34,7 +34,7 @@
     "module_99491_onesu_s9380zhsfdzl1": {
       "kind": "module",
       "path": "99491_module_onesu.ko",
-      "sha256": "2f8d304b0e580f7a39583d79563fa0ee75b09c34f501b4457c542b5b979ae512"
+      "sha256": "c618266f2890bb719052c3643f105245f6837a00ec65e730afce6c0b94369b7e"
     },
     "module_99491_ksu332_s9380zhsfdzl1": {
       "kind": "module",

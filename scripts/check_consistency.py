@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rmg_elf import elf_undef_symbols
 import gen_profiles as gp
+import onesu_module_check as omc
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO_POC = ROOT / "poc" / "99491"
@@ -38,6 +39,7 @@ APK = ROOT / "dist" / "RootMyGalaxy-S25-v2.1.0.apk"
 GEN = ROOT / "scripts" / "gen_profiles.py"
 BUILD_KSU = ROOT / "scripts" / "build_ksu.sh"
 UPDATE_SYMS = ROOT / "scripts" / "update_ko_syms.py"
+ONESU_CHECK = ROOT / "scripts" / "onesu_module_check.py"
 OLD_MODULE_HASHES = (
     "0a45fdd0e95a3bbf7776a6e404dfd4d736590ed6ef9e3b817696802839215ec2",
     "00a4cd9a77cd3ad7089739baf646328f2b3e4e6a750aa72715f5631b2e81a6d2",
@@ -115,7 +117,7 @@ def main():
     poc_dir = Path(args.poc_dir)
 
     for path in (MAIN, PROFILES_JAVA, RUN, RUN99491, PROFILE_ENV, MANIFEST,
-                 GEN, BUILD_KSU, UPDATE_SYMS,
+                 GEN, BUILD_KSU, UPDATE_SYMS, ONESU_CHECK,
                  REPO_POC / "src" / "exp.c", REPO_POC / "src" / "hold.c",
                  REPO_POC / "src" / "endgame_s26u.c",
                  REPO_POC / "src" / "profile_modules.h",
@@ -153,6 +155,43 @@ def main():
     check(not bad_sha, "assets.json records a valid sha256 for every asset",
           "asset sha256 missing or wrong: " + ", ".join(bad_sha))
 
+    # ---- 0. OneSU module version and official certificate ----
+    onesu_targets = []
+    for profile in profiles:
+        exp98260 = profile["exploits"].get("98260")
+        if exp98260 and "onesu" in exp98260.get("ksud", {}):
+            aid = exp98260["ksud"]["onesu"]
+            onesu_targets.append(("ksud", assets[aid]["path"]))
+        exp99491 = profile["exploits"].get("99491")
+        if exp99491 and "onesu" in exp99491.get("modules", {}):
+            aid = exp99491["modules"]["onesu"]
+            onesu_targets.append(("module", assets[aid]["path"]))
+    check(any(k == "module" for k, _ in onesu_targets)
+          and any(k == "ksud" for k, _ in onesu_targets),
+          "profiles reference both OneSU 99491 module and 98260 ksud",
+          "profiles miss OneSU 99491 module or 98260 ksud")
+    seen_onesu = set()
+    for kind, rel in onesu_targets:
+        if (kind, rel) in seen_onesu:
+            continue
+        seen_onesu.add((kind, rel))
+        path = ASSETS / rel
+        label = rel if kind == "module" else rel + " (embedded module)"
+        if not path.is_file():
+            fail("missing OneSU %s: %s" % (kind, rel))
+            continue
+        data = path.read_bytes()
+        ver_issues, cert_issues = (omc.check_ko(data) if kind == "module"
+                                   else omc.check_ksud(data))
+        check(not ver_issues,
+              "OneSU %s reports module version 32778" % label,
+              "OneSU %s version check failed: %s"
+              % (label, "; ".join(ver_issues)))
+        check(not cert_issues,
+              "OneSU %s uses package one.su.kernelsu and official certificate" % label,
+              "OneSU %s certificate check failed: %s"
+              % (label, "; ".join(cert_issues)))
+
     # ---- 1. Manager menus in MainActivity ----
     names98260 = java_array(jtext, "MANAGER_NAMES")
     pkgs98260 = java_array(jtext, "MANAGER_PKGS")
@@ -175,6 +214,10 @@ def main():
           and len(names99491) > 1 and flavors99491[0] == "auto",
           "99491 manager menu arrays are aligned",
           "99491 manager menu arrays missing or misaligned")
+    check(names98260 is not None and names99491 is not None
+          and names98260 == names99491 and pkgs98260 == pkgs99491,
+          "98260 and 99491 manager menus are identical",
+          "98260 and 99491 manager menus differ")
     if errors:
         return finish()
 
@@ -454,6 +497,15 @@ def main():
           and "MODULE_SHA256" not in build_text,
           "build_ksu.sh uses profiles/assets.json and does not update the C whitelist",
           "build_ksu.sh not updated for profiles/assets.json")
+    check("onesu_module_check.py" in build_text
+          and all(s in build_text for s in (
+              "ONESU_PACKAGE=\"one.su.kernelsu\"",
+              "ONESU_CERT_SIZE=\"0x358\"",
+              "ONESU_CERT_HASH=\"bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc\"",
+              "ONESU_GIT_VERSION=\"2778\"",
+              "KSU_GIT_VERSION_VALID=1")),
+          "build_ksu.sh enforces OneSU version 32778 and official certificate",
+          "build_ksu.sh misses OneSU version/certificate enforcement")
     check("gen_profiles" in UPDATE_SYMS.read_text(encoding="utf-8")
           and "ko_syms_asset" in UPDATE_SYMS.read_text(encoding="utf-8"),
           "update_ko_syms.py resolves its target from the 99491 profile",
