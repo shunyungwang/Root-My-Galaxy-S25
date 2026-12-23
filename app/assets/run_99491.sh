@@ -165,6 +165,12 @@ if [ -z "${CVE_KSU_MANAGER_APPID:-}" ]; then
     fi
     if [ -n "$AID" ]; then export CVE_KSU_MANAGER_APPID="$AID"; fi
 fi
+case "${CVE_KSU_MANAGER_APPID:-}" in
+    ''|*[!0-9]*)
+        log "FAIL=manager_appid_unavailable ($MGR)"
+        exit 1 ;;
+esac
+export CVE99491_FLAVOR="$MGR_FLAVOR"
 
 PROFILE="$D/$PROFILE_99491"
 SYMS="$D/$SYMS_99491"
@@ -181,10 +187,32 @@ if [ ! -x "$D/s26u_99491" ]; then
     log "FAIL=chmod_binary"
     exit 1
 fi
+
+if grep -q '^kernelsu ' /proc/modules 2>/dev/null; then
+    log "[ksu] kernelsu module already live; verifying manager setup"
+    "$D/s26u_99491" --live 2>&1
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+        log "manager=$MGR"
+        echo DONE
+        exit 0
+    fi
+    if [ "$rc" -eq 42 ]; then
+        log "FAIL=reboot_required (kernelsu is already loaded for another manager; reboot the phone and run 99491 again)"
+    else
+        log "FAIL=live_check_rc_$rc"
+    fi
+    exit "$rc"
+fi
+
 "$D/s26u_99491" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ]; then
-    log "FAIL=exploit_rc_$rc"
+    if [ "$rc" -eq 42 ]; then
+        log "FAIL=reboot_required (kernelsu is already loaded for another manager; reboot the phone and run 99491 again)"
+    else
+        log "FAIL=exploit_rc_$rc"
+    fi
     exit "$rc"
 fi
 log "manager=$MGR"

@@ -55,6 +55,10 @@ static char g_ksud[512] = KSUD_STAGE;
 static char g_manager_pkg[128];
 static int g_su_ok;
 static int g_bad_dispatch;
+static char g_self_exe[512];
+static int g_manager_appid;
+static char g_module_sha[65];
+static char g_flavor[32];
 
 /* ---------------------------------------------------------------- SHA-256 */
 
@@ -399,6 +403,21 @@ static int self_dir(char *out, size_t cap)
     return 0;
 }
 
+static const char *self_exe_path(void)
+{
+    ssize_t n;
+
+    if (g_self_exe[0])
+        return g_self_exe;
+    n = readlink("/proc/self/exe", g_self_exe, sizeof(g_self_exe) - 1);
+    if (n <= 0) {
+        g_self_exe[0] = 0;
+        return g_self_exe;
+    }
+    g_self_exe[n] = 0;
+    return g_self_exe;
+}
+
 static const char *pick_file(const char *env, const char *dir,
                              const char *name, char *buf, size_t cap)
 {
@@ -595,14 +614,17 @@ static int find_manager(char *apk, size_t apkcap, char *lib, size_t libcap,
         int found = find_manager_for_pkg(want, apk, apkcap, lib, libcap, appid);
         if (libenv && access(libenv, R_OK) == 0) {
             snprintf(lib, libcap, "%s", libenv);
-            if (found != 0 && env_appid > 0)
+            if (env_appid > 0)
                 *appid = env_appid;
             if (found != 0)
                 snprintf(apk, apkcap, "%s", want);
             return 0;
         }
-        if (found == 0)
+        if (found == 0) {
+            if (env_appid > 0)
+                *appid = env_appid;
             return 0;
+        }
         /* last resort: manager appid from env but no lib path */
         if (env_appid > 0) {
             *appid = env_appid;
@@ -682,11 +704,20 @@ int ksu_materialize(void)
     }
     {
         const char *want = getenv("CVE99491_MANAGER");
+        const char *fl = getenv("CVE99491_FLAVOR");
         if (!want || !*want) want = getenv("CVE_KSU_MANAGER");
         if (want && *want)
             snprintf(g_manager_pkg, sizeof(g_manager_pkg), "%s", want);
+        if (fl && *fl)
+            snprintf(g_flavor, sizeof(g_flavor), "%s", fl);
+        g_manager_appid = appid;
         printf("[ksu] manager=%s appid=%d lib=%s\n", want ? want : "(auto)", appid,
                manager_lib);
+    }
+    if (appid <= 0) {
+        printf("[-] manager appid unavailable for %s; refusing to guess\n",
+               g_manager_pkg[0] ? g_manager_pkg : "(unknown)");
+        return -1;
     }
 
     if (self_dir(dir, sizeof(dir)) != 0)
@@ -721,6 +752,7 @@ int ksu_materialize(void)
         return -1;
     }
     printf("[ksu] module=%s sha256=%s\n", module, shabuf);
+    snprintf(g_module_sha, sizeof(g_module_sha), "%s", shabuf);
 
     {
         const char *ks = getenv("CVE99491_KSUD_STAGE");
@@ -866,6 +898,87 @@ static int stage_marker(char *buf, size_t cap)
     return 0;
 }
 
+/* Record exactly which module, flavor, manager and appid were installed for
+ * this boot.  The marker is written only after stage_install() succeeds, so a
+ * later 99491 run in the same boot can tell whether the live kernelsu module
+ * is still compatible with the selected manager. */
+static int write_stage_marker(const char *marker)
+{
+    char out[256], cmd[1200];
+
+    if (!marker || !marker[0])
+        return -1;
+    snprintf(cmd, sizeof(cmd),
+             "printf 'v=1\\nflavor=%s\\nmanager=%s\\nappid=%d\\nsha256=%s\\n' > '%s'",
+             g_flavor[0] ? g_flavor : "unknown",
+             g_manager_pkg[0] ? g_manager_pkg : "unknown",
+             g_manager_appid, g_module_sha, marker);
+    if (stage_cmd(cmd, out, sizeof(out), 10000) != 0) {
+        printf("[ksu] warning: cannot write stage marker %s\n", marker);
+        return -1;
+    }
+    return 0;
+}
+
+static int marker_read_field(const char *buf, const char *key, char *out,
+                             size_t cap)
+{
+    size_t klen = strlen(key);
+    const char *p = buf;
+
+    while (p && *p) {
+        const char *eol = strchr(p, '\n');
+        size_t len = eol ? (size_t)(eol - p) : strlen(p);
+
+        if (len > klen && !strncmp(p, key, klen) && p[klen] == '=') {
+            size_t vlen = len - klen - 1;
+
+            if (vlen >= cap)
+                vlen = cap - 1;
+            memcpy(out, p + klen + 1, vlen);
+            out[vlen] = 0;
+            if (vlen && out[vlen - 1] == '\r')
+                out[vlen - 1] = 0;
+            return 0;
+        }
+        if (!eol)
+            break;
+        p = eol + 1;
+    }
+    return -1;
+}
+
+/* 0 = live marker matches current selection, 1 = marker absent,
+ * 2 = marker present but empty/legacy, 3 = valid marker for something else. */
+static int marker_state(const char *marker)
+{
+    FILE *f;
+    char buf[512], fl[32], mgr[128], aid[32], sha[80];
+    size_t n;
+
+    if (!marker || access(marker, F_OK) != 0)
+        return 1;
+    f = fopen(marker, "r");
+    if (!f)
+        return 2;
+    n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    if (n == 0)
+        return 2;
+    if (marker_read_field(buf, "flavor", fl, sizeof(fl)) != 0 ||
+        marker_read_field(buf, "manager", mgr, sizeof(mgr)) != 0 ||
+        marker_read_field(buf, "appid", aid, sizeof(aid)) != 0 ||
+        marker_read_field(buf, "sha256", sha, sizeof(sha)) != 0)
+        return 2;
+    if (strcmp(fl, g_flavor) == 0 &&
+        strcmp(mgr, g_manager_pkg) == 0 &&
+        atoi(aid) == g_manager_appid &&
+        strcmp(sha, g_module_sha) == 0)
+        return 0;
+    return 3;
+}
+
 /* Put the user's saved feature config back if stage_install replaced it. */
 static int restore_feature_snapshot(void)
 {
@@ -998,8 +1111,10 @@ static int stage_install(void)
         (void)stage_cmd(cmd, out, sizeof(out), 10000);
     }
     if (have_marker) {
-        snprintf(cmd, sizeof(cmd), "touch '%s'", marker);
-        (void)stage_cmd(cmd, out, sizeof(out), 5000);
+        (void)write_stage_marker(marker);
+        printf("[ksu] stage marker written: flavor=%s manager=%s appid=%d\n",
+               g_flavor[0] ? g_flavor : "unknown", g_manager_pkg,
+               g_manager_appid);
     }
     return 0;
 }
@@ -1158,6 +1273,114 @@ static int kmsg_bad(void)
     return 0;
 }
 
+/* --------------------------------------------------------- appid proof */
+
+/* Syscall interface used by the manager to verify the live kernel state.
+ * GET_MANAGER_APPID is allowed for root (manager_or_root) on all supported
+ * flavors.  SET_MANAGER_APPID through the reboot magic is implemented by
+ * KernelSU Next (ksun); other flavors leave the appid unchanged, which the
+ * second query detects. */
+int s26u_ksu_get_appid(void)
+{
+    int fd = -1;
+    struct { uint32_t appid; } cmd = { 0 };
+    long rc;
+    int err;
+
+    errno = 0;
+    rc = syscall(SYS_reboot, KSU_MAGIC1, KSU_MAGIC2, 0, &fd);
+    if (fd < 0) {
+        printf("KSU_GET_APPID rc=%ld errno=%d appid=-1\n", rc, errno);
+        return 1;
+    }
+    errno = 0;
+    rc = ioctl(fd, 0x80004b0aUL, &cmd); /* KSU_IOCTL_GET_MANAGER_APPID */
+    err = errno;
+    close(fd);
+    printf("KSU_GET_APPID rc=%ld errno=%d appid=%u\n", rc, err, cmd.appid);
+    return rc == 0 ? 0 : 1;
+}
+
+int s26u_ksu_set_appid(int appid)
+{
+    unsigned long out = 0;
+    long rc;
+
+    errno = 0;
+    rc = syscall(SYS_reboot, 0, 10006, (unsigned int)appid, &out);
+    printf("KSU_SET_APPID rc=%ld errno=%d appid=%d\n", rc, errno, appid);
+    return 0;
+}
+
+static int query_manager_appid(int *appid)
+{
+    char out[512], cmd[1100], *p, *e;
+    const char *self = self_exe_path();
+    long v;
+    int rc;
+
+    if (!self || !*self)
+        return -1;
+    snprintf(cmd, sizeof(cmd), "%s --ksu-get-appid", self);
+    out[0] = 0;
+    rc = stage_cmd(cmd, out, sizeof(out), 10000);
+    printf("[ksu] manager appid query rc=%d: %s", rc, out);
+    if (rc != 0)
+        return -1;
+    p = strstr(out, "appid=");
+    if (!p)
+        return -1;
+    p += 6;
+    errno = 0;
+    v = strtol(p, &e, 10);
+    if (e == p || v < 0 || v > 0x7fffffffL)
+        return -1;
+    *appid = (int)v;
+    return 0;
+}
+
+static int request_manager_appid_set(int appid)
+{
+    char out[512], cmd[1100];
+    const char *self = self_exe_path();
+    int rc;
+
+    if (!self || !*self)
+        return -1;
+    snprintf(cmd, sizeof(cmd), "%s --ksu-set-appid %d", self, appid);
+    out[0] = 0;
+    rc = stage_cmd(cmd, out, sizeof(out), 10000);
+    printf("[ksu] manager appid update rc=%d: %s", rc, out);
+    return rc;
+}
+
+static int ensure_manager_appid(int target)
+{
+    int cur = -1;
+
+    if (target <= 0) {
+        printf("[-] manager appid unavailable\n");
+        return -1;
+    }
+    if (query_manager_appid(&cur) == 0 && cur == target) {
+        printf("[ksu] manager appid verified: %d\n", cur);
+        return 0;
+    }
+    printf("[ksu] live kernel manager appid mismatch: current=%d want=%d; trying live update\n",
+           cur, target);
+    if (request_manager_appid_set(target) == 0) {
+        cur = -1;
+        if (query_manager_appid(&cur) == 0 && cur == target) {
+            printf("[ksu] manager appid updated: %d\n", cur);
+            return 0;
+        }
+    }
+    printf("[-] live kernelsu module manager appid is %d, want %d\n", cur, target);
+    printf("[-] this kernel module was loaded for another manager/flavor\n");
+    printf("[-] REBOOT REQUIRED: restart the phone, then run 99491 again\n");
+    return -1;
+}
+
 /* --------------------------------------------------------- parent finish */
 
 int ksu_finish(void)
@@ -1238,11 +1461,117 @@ int ksu_finish(void)
         return -1;
     }
     printf("[ksu] su -c id -u = 0\n");
+    if (ensure_manager_appid(g_manager_appid) != 0) {
+        printf("[-] stage installed but live kernel manager appid mismatch\n");
+        (void)restore_feature_snapshot();
+        return 42;
+    }
     (void)stage_cmd("echo 1 > /sys/fs/selinux/enforce", out, sizeof(out),
                     10000);
     printf("[ksu] selinux enforcing restored\n");
     restore_rc = finalize_feature_config();
     printf("[ksu] unknown-app su requests disabled; feature config rc=%d\n", restore_rc);
+    printf("ROOT DONE\n");
+    fflush(stdout);
+    return 0;
+}
+
+/* Entry point for run_99491.sh when /proc/modules already lists kernelsu.
+ * The module cannot be replaced in the same boot (finit_module returns
+ * EEXIST), so verify that the live module really belongs to the selected
+ * manager before reporting success.  KernelSU Next can update its manager
+ * appid at runtime; other flavors require a reboot. */
+int s26u_live(void)
+{
+    char dir[512], modbuf[1024], sha[65], marker[160], out[512];
+    const char *module, *e;
+    int appid = 0, ms, restore_rc;
+
+    if (!module_live()) {
+        printf("[-] live check: kernelsu module not live\n");
+        return 1;
+    }
+    e = getenv("CVE99491_FLAVOR");
+    if (e && *e)
+        snprintf(g_flavor, sizeof(g_flavor), "%s", e);
+    else
+        g_flavor[0] = 0;
+    e = getenv("CVE99491_MANAGER");
+    if (!e || !*e) e = getenv("CVE_KSU_MANAGER");
+    if (e && *e)
+        snprintf(g_manager_pkg, sizeof(g_manager_pkg), "%s", e);
+    else
+        g_manager_pkg[0] = 0;
+    e = getenv("CVE_KSU_MANAGER_APPID");
+    if (e && *e)
+        appid = atoi(e);
+    if (!g_manager_pkg[0] || appid <= 0) {
+        printf("[-] live check: manager=%s appid=%d invalid\n",
+               g_manager_pkg[0] ? g_manager_pkg : "(none)", appid);
+        return 1;
+    }
+    if (self_dir(dir, sizeof(dir)) != 0)
+        dir[0] = 0;
+    module = pick_file("CVE99491_MODULE", dir, "ksu_module.bin", modbuf,
+                       sizeof(modbuf));
+    if (!module || sha256_file(module, sha) != 0) {
+        printf("[-] live check: cannot hash module %s\n",
+               module ? module : "(missing)");
+        return 1;
+    }
+    snprintf(g_module_sha, sizeof(g_module_sha), "%s", sha);
+    g_manager_appid = appid;
+    printf("[ksu] live flavor=%s manager=%s appid=%d module_sha256=%s\n",
+           g_flavor[0] ? g_flavor : "unknown", g_manager_pkg, appid, sha);
+
+    if (!su_root_ready()) {
+        printf("[-] kernelsu module is live but su is not usable\n");
+        printf("[-] REBOOT REQUIRED: restart the phone, then run 99491 again\n");
+        return 42;
+    }
+    g_su_ok = 1;
+    printf("[ksu] su usable on live module\n");
+
+    if (ensure_manager_appid(appid) != 0)
+        return 42;
+
+    ms = stage_marker(marker, sizeof(marker)) == 0 ? marker_state(marker) : 1;
+    if (ms == 0) {
+        printf("[ksu] stage already applied this boot for this manager; skipping duplicate setup\n");
+    } else if (ms == 1) {
+        printf("[ksu] live module matches manager appid; running stage setup\n");
+        if (stage_install() != 0) {
+            printf("[-] stage install failed\n");
+            (void)restore_feature_snapshot();
+            return 1;
+        }
+    } else if (ms == 2) {
+        printf("[ksu] live module matches manager appid; refreshing stage marker\n");
+        (void)write_stage_marker(marker);
+    } else {
+        printf("[-] live module was loaded with a different flavor/module this boot\n");
+        printf("[-] REBOOT REQUIRED: restart the phone, then run 99491 again\n");
+        return 42;
+    }
+
+    if (!su_root_ready()) {
+        printf("[-] su root check failed\n");
+        return 1;
+    }
+    printf("[ksu] su -c id -u = 0\n");
+    if (ms != 1 && g_manager_pkg[0]) {
+        char cmd[256];
+
+        snprintf(cmd, sizeof(cmd), "am force-stop '%s'", g_manager_pkg);
+        (void)stage_cmd(cmd, out, sizeof(out), 10000);
+        printf("[ksu] manager force-stopped so it reloads the live kernel state\n");
+    }
+    (void)stage_cmd("echo 1 > /sys/fs/selinux/enforce", out, sizeof(out),
+                    10000);
+    printf("[ksu] selinux enforcing restored\n");
+    restore_rc = finalize_feature_config();
+    printf("[ksu] unknown-app su requests disabled; feature config rc=%d\n",
+           restore_rc);
     printf("ROOT DONE\n");
     fflush(stdout);
     return 0;

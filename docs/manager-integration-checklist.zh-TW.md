@@ -85,6 +85,32 @@ v1.0、KernelSU v3.3.2、KernelSU Next v3.4.2。舊版 98260 儲存的選單順�
 `PREF_MANAGER_98260_ORDER` 遷移。`check_consistency.py` 會在兩邊選單不一致時
 失敗。
 
+### 6. 99491 同一開機週期切換管理器後誤報成功、KernelSU Next 顯示「尚未安裝」
+
+原因：
+
+- 同一開機週期若已載入過 `kernelsu` 模組，新 patched 模組的
+  `finit_module` 會回 `EEXIST`（errno 17），但 `ksu_finish()` 只檢查模組存在與
+  `su` 可用就判定成功。
+- `/data/local/tmp/99491-stage-<boot_id>` 舊 marker 只是一個空檔案，其他管理器
+  已載入模組時也會直接跳過重複設定，導致 `ksu_manager_appid` 仍是舊管理器，
+  KernelSU Next 管理器就顯示「尚未安裝」。
+
+修正方式：
+
+- `run_99491.sh` 在跑 exploit 前先檢查 `/proc/modules`；若 `kernelsu` 已載入，
+  改跑 `s26u_99491 --live`，不再嘗試載入第二個模組，也不會誤報成功。
+- `--live` 以 root 呼叫 `KSU_IOCTL_GET_MANAGER_APPID` 驗證目前模組的
+  `ksu_manager_appid`。若不符，會嘗試透過 KernelSU Next 的 reboot magic
+  `SET_MANAGER_APPID` 即時更新，再查詢確認。
+- 若 live 模組屬於其他 flavor（OneSU／KernelSU v3.3.2）而無法更新 appid，
+  或 live marker 與目前管理器／模組不符，程式輸出 `FAIL=reboot_required`，
+  要求重新開機，不再開啟管理器假裝成功。
+- 新 marker 會記錄 `flavor`、`manager`、`appid`、`sha256`；模組第一次載入後
+  也會重新查詢 appid 確認，再輸出 `ROOT DONE`。
+- 同一開機週期在 OneSU、KernelSU v3.3.2、KernelSU Next 之間切換仍必須
+  重新開機；KernelSU Next 模組本身可在同一 boot 修正 manager appid。
+
 ## 新增或更新管理器的檢查清單
 
 ### A. 建置前先收集管理器資訊
@@ -149,6 +175,8 @@ v1.0、KernelSU v3.3.2、KernelSU Next v3.4.2。舊版 98260 儲存的選單順�
 - OneSU Manager 顯示 `Working` 與 `Version: 32778-6`（或新的預期版本字串），
   不顯示「尚未安裝」，也不顯示 `16-6`。
 - 99491 取得 Root 後不當機、不凍結。
+- 同一開機週期重新執行 99491 不會誤報成功；切換管理器後應顯示
+  `FAIL=reboot_required`，重新開機後第一次執行即可正常。
 - 所有支援管理器的選單、自動偵測與順序都正常。
 - 未實機測試的路徑要在文件與 Release notes 明說「尚未實機測試」。
 
@@ -175,3 +203,4 @@ v1.0、KernelSU v3.3.2、KernelSU Next v3.4.2。舊版 98260 儲存的選單順�
 | 找不到 OneSU 套件 | `.ko` 的套件名稱或憑證 hash 錯誤 | 檢查 `KSU_PACKAGE_NAME`、`.ko` 內的 `one.su.kernelsu` 與憑證 SHA-256 |
 | 98260／99491 選單不同 | 只更新了一邊的選單陣列 | 兩邊陣列與標籤保持一致，執行 `check_consistency.py` |
 | 重建後 99491 拒絕模組 | `assets.json`、設定檔或 `s26u_99491` 白名單過期 | 重新產生設定檔並重跑 `rebuild_s26u.sh` |
+| 99491 顯示 Root 成功但 KernelSU Next 顯示「尚未安裝」 | 同一開機週期已有其他管理器載入 `kernelsu`（`EEXIST`／errno 17），appid 仍是舊值 | 重新開機後再試；新的 `--live` 檢查會驗證或更新 appid，不相容時回報 `FAIL=reboot_required` |

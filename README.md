@@ -37,13 +37,17 @@ Kernel offsets derived from `boot.img`:
 
 Signed APK: `dist/RootMyGalaxy-S25-v2.1.0.apk` (included in this repository)
 
-SHA-256: `e8130aac6809f45e0156177a9c9aa61aca606cc922ed091e07b24b049740a64d`
+SHA-256: `7be3563bdc0658e3b347ead8c8f688a1adfdf8179f7a51bb09c4262ecd4f07ec`
 
 > Note: this v2.1.0 build includes fixes for OneSU Manager support: both
 > OneSU modules report version `32778-6` (not `16-6`), use the official
 > OneSU Manager v1.0 certificate, the 98260 and 99491 manager menus match,
 > OneSU `late-load` no longer runs duplicate stages, and 98260 retries
-> marker page reclamation. It has not been tested on a real device yet.
+> marker page reclamation. CVE-2026-99491 now checks an already-live
+> `kernelsu` module, verifies or updates `ksu_manager_appid`, records
+> flavor/manager/appid/module SHA-256 in the stage marker, and reports
+> `FAIL=reboot_required` instead of a false success when the live module is
+> incompatible. It has not been tested on a real device yet.
 
 - Package: `com.shunyung.rootmygalaxy.s25`
 - App name: `Root My Galaxy` (version 2.1.0)
@@ -97,7 +101,12 @@ exploit patches the module selected for the installed manager with
 userspace stage, and restores enforcing SELinux. The ko-syms table is the
 union of the three modules' undefined symbols plus `init_cred`; the loader
 also keeps a fallback `init_cred` rewrite for `do_track_throne` on modules
-without `ksu_manager_appid`. After a successful OneSU `late-load`,
+without `ksu_manager_appid`. Before the exploit, `run_99491.sh` checks
+`/proc/modules`; if `kernelsu` is already live, `s26u_99491 --live` verifies
+`ksu_manager_appid` (and updates it on KernelSU Next where possible), then
+reports `FAIL=reboot_required` if the live module is incompatible instead of
+reporting a false success. A same-boot switch between different manager
+flavors still requires a reboot. After a successful OneSU `late-load`,
 `s26u_99491` no longer runs `ksud post-fs-data`, `services`, `boot-completed`,
 module mounts, or module `service.sh` scripts, because OneSU already runs
 those stages and the duplicate runs could freeze the device. The 98260

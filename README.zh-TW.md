@@ -37,12 +37,15 @@ android15-6.6 模組（OneSU Manager、KernelSU v3.3.2 或 KernelSU-Next）。
 
 已簽章 APK：`dist/RootMyGalaxy-S25-v2.1.0.apk`（已包含在本倉庫）
 
-SHA-256：`e8130aac6809f45e0156177a9c9aa61aca606cc922ed091e07b24b049740a64d`
+SHA-256：`7be3563bdc0658e3b347ead8c8f688a1adfdf8179f7a51bb09c4262ecd4f07ec`
 
 > 注意：本 v2.1.0 建置包含 OneSU Manager 支援修正：兩個 OneSU 模組版本為
 > `32778-6`（不是 `16-6`）、使用官方 OneSU Manager v1.0 憑證、98260 與
 > 99491 管理器選單一致、OneSU `late-load` 成功後不再重跑重複階段，以及
-> 98260 marker page 重試。尚未實機測試。
+> 98260 marker page 重試。CVE-2026-99491 會檢查已載入的 `kernelsu` 模組、
+> 驗證或更新 `ksu_manager_appid`，並在 stage marker 記錄 flavor／管理器／
+> appid／模組 SHA-256；live 模組不相容時會回報 `FAIL=reboot_required`，
+> 不再誤報成功。尚未實機測試。
 
 - 套件：`com.shunyung.rootmygalaxy.s25`
 - 應用程式名稱：`Root My Galaxy`（版本 2.1.0）
@@ -91,8 +94,12 @@ Wacom HID UAF 漏洞會依所選管理器打補丁載入對應模組（`allow_sh
 取得 root，以管理器 `libksud.so` 執行 `late-load` 使用者空間流程，最後恢復
 Enforcing SELinux。ko-syms 表是三個模組 undefined symbols 的聯集加上
 `init_cred`；載入器仍保留備援，對沒有 `ksu_manager_appid` 的模組改寫
-`do_track_throne` 的 `init_cred`。`s26u_99491` 在 OneSU `late-load` 成功後
-不再執行 `ksud post-fs-data`、`services`、`boot-completed`、模組掛載或模組
+`do_track_throne` 的 `init_cred`。跑 exploit 前，`run_99491.sh` 會檢查
+`/proc/modules`；若 `kernelsu` 已載入，`s26u_99491 --live` 會驗證
+`ksu_manager_appid`（KernelSU Next 可即時更新），live 模組不相容時回報
+`FAIL=reboot_required`，不再誤報成功。同一開機週期在不同管理器 flavor 之間
+切換仍需要重新開機。`s26u_99491` 在 OneSU `late-load` 成功後不再執行
+`ksud post-fs-data`、`services`、`boot-completed`、模組掛載或模組
 `service.sh`，因為 OneSU 已執行這些階段，重複執行可能造成裝置凍結。
 98260 SamTimer payload 在 marker 候選頁 burst miss 時會對同一候選頁最多重試
 3 次。較早版本曾以 KernelSU v3.3.2 在實機測試 CVE-2026-98260 和

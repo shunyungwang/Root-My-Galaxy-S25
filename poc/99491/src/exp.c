@@ -1031,6 +1031,9 @@ static unsigned long long find_cred_text(pid_t victim)
 int ksu_materialize(void);
 int ksu_finish(void);
 int ksu_load_module_child(void);
+int s26u_live(void);
+int s26u_ksu_get_appid(void);
+int s26u_ksu_set_appid(int appid);
 extern unsigned long long g_slide;
 
 static void capcheck(void)
@@ -2416,10 +2419,18 @@ static int exploit_main(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "--live"))
+        return s26u_live();
+    if (argc > 1 && !strcmp(argv[1], "--ksu-get-appid"))
+        return s26u_ksu_get_appid();
+    if (argc > 2 && !strcmp(argv[1], "--ksu-set-appid"))
+        return s26u_ksu_set_appid(atoi(argv[2]));
     s26u_profile_init();
     int r = exploit_main(argc, argv);
 
-    if (r != 0)
+    if (r == 42)
+        printf("ROOT FAIL (reboot required)\n");
+    else if (r != 0)
         printf("ROOT FAIL\n");
     fflush(stdout);
     return r;

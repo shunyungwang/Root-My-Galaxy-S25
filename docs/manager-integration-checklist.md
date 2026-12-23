@@ -92,6 +92,35 @@ OneSU Manager v1.0, KernelSU v3.3.2, KernelSU Next v3.4.2. Old saved 98260
 selection order migrates through `PREF_MANAGER_98260_ORDER`.
 `check_consistency.py` fails if the menus differ.
 
+### 6. 99491 falsely reported success after a same-boot manager switch (KernelSU Next showed "not installed")
+
+Cause:
+
+- When `kernelsu` is already live in the same boot, loading the new patched
+  module returns `EEXIST` (errno 17). `ksu_finish()` only checked that the
+  module was live and `su` worked, so it reported success anyway.
+- The old `/data/local/tmp/99491-stage-<boot_id>` marker was an empty file.
+  A later run with another manager skipped setup and used the old kernel
+  module's `ksu_manager_appid`, so KernelSU Next showed "not installed".
+
+Fix:
+
+- `run_99491.sh` checks `/proc/modules` before the exploit. If `kernelsu` is
+  already live, it runs `s26u_99491 --live` instead of loading a second module
+  or reporting a false success.
+- `--live` runs as root, queries `KSU_IOCTL_GET_MANAGER_APPID`, and verifies
+  the live module's `ksu_manager_appid`. On mismatch it tries the KernelSU Next
+  reboot-magic `SET_MANAGER_APPID` path and queries again to confirm.
+- If the live module belongs to another flavor (OneSU or KernelSU v3.3.2) and
+  cannot update its appid, or if the live marker differs from the selected
+  manager/module, the run ends with `FAIL=reboot_required` and does not open
+  the manager as a false success.
+- The new marker records `flavor`, `manager`, `appid`, and `sha256`. A fresh
+  module load also queries the appid after setup before printing `ROOT DONE`.
+- Switching between OneSU, KernelSU v3.3.2, and KernelSU Next in one boot still
+  requires a reboot; the KernelSU Next module can update its manager appid in
+  place.
+
 ## Checklist for adding or updating a manager
 
 ### A. Collect manager facts before building
@@ -161,6 +190,9 @@ For each exploit, test the manager and check:
 - OneSU Manager shows `Working` and `Version: 32778-6` (or the new expected
   version string), not "not installed" and not `16-6`.
 - 99491 does not crash or freeze after root.
+- Running 99491 again in the same boot never reports a false success; after a
+  manager switch it must report `FAIL=reboot_required`, and the first run
+  after a reboot must work.
 - Manager selection, auto-detect and menu order work for every supported
   manager.
 - If a path was not device-tested, write "not device-tested" in the docs and
@@ -189,3 +221,4 @@ Do not only change the package/version check or replace the APK. Repeat:
 | OneSU package not detected | Wrong package name or cert hash in `.ko` | Check `KSU_PACKAGE_NAME`, `one.su.kernelsu` strings, and cert SHA-256 in the `.ko` |
 | 98260 / 99491 menus differ | Only one menu array was updated | Align both arrays and labels; run `check_consistency.py` |
 | 99491 rejects module after rebuild | `assets.json`, profile or `s26u_99491` whitelist is stale | Regenerate profiles and rerun `rebuild_s26u.sh` |
+| 99491 reports root success but KernelSU Next says "not installed" | Another manager already loaded `kernelsu` this boot (`EEXIST` / errno 17); appid stale | Reboot and retry; new `--live` check verifies or updates appid and fails with `FAIL=reboot_required` if the live module is incompatible |
