@@ -1,13 +1,11 @@
 #!/system/bin/sh
 # CVE-2026-99491 (Wacom HID UAF) runner for Root My Galaxy.
-# Supports the same manager versions as 98260:
-#   - OneSU v3.3.1 (me.weishu.kernelsu, samsung-v3.3.1 / versionCode 32795)
-#   - KernelSU v3.3.1 / v3.3.2 (me.weishu.kernelsu)
+# Supports the same managers as 98260:
+#   - OneSU Manager v1.0 (one.su.kernelsu; versionName 32778-6 / versionCode 32778)
+#   - KernelSU v3.3.2 (me.weishu.kernelsu)
 #   - KernelSU-Next v3.4.2 (com.rifsxd.ksunext)
-#   - BakaSU / ReSukiSU v4.2.0-rc3 (com.resukisu.resukisu / org.bakasu.bakasu)
-# Each non-OneSU manager uses the Root My Galaxy S9380 kdp android15-6.6
-# module built from that exact manager version.  Executed as shell (uid 2000)
-# through Shizuku.
+# Each manager uses the Root My Galaxy S9380 kdp android15-6.6 module built
+# from that exact manager version.  Executed as shell (uid 2000) through Shizuku.
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
 cd "$D"
@@ -38,36 +36,25 @@ done
 check_required_asset "$PROFILE_99491" "$PROFILE_99491_SHA256" "PROFILE_99491"
 check_required_asset "$SYMS_99491" "$SYMS_99491_SHA256" "SYMS_99491"
 check_required_asset "$MODULE_99491_ONESU" "$MODULE_99491_ONESU_SHA256" "MODULE_99491_ONESU"
-check_required_asset "$MODULE_99491_KSU" "$MODULE_99491_KSU_SHA256" "MODULE_99491_KSU"
 check_required_asset "$MODULE_99491_KSU332" "$MODULE_99491_KSU332_SHA256" "MODULE_99491_KSU332"
 check_required_asset "$MODULE_99491_KSUN" "$MODULE_99491_KSUN_SHA256" "MODULE_99491_KSUN"
-check_required_asset "$MODULE_99491_RSKSU" "$MODULE_99491_RSKSU_SHA256" "MODULE_99491_RSKSU"
 
 # ---- manager gate (same supported set as 98260) ----
-ALL_MANAGERS="me.weishu.kernelsu me.weishu.kernelsu.pr \
-com.rifsxd.ksunext com.rifsxd.ksunext.pr \
-com.resukisu.resukisu com.resukisu.resukisu.pr org.bakasu.bakasu"
+ALL_MANAGERS="one.su.kernelsu one.su.kernelsu.pr \
+me.weishu.kernelsu me.weishu.kernelsu.pr \
+com.rifsxd.ksunext com.rifsxd.ksunext.pr"
 REQ_MGR="${CVE_KSU_MANAGER:-${CVE_MANAGER_PKG:-auto}}"
 REQ_FLAVOR="${CVE99491_FLAVOR:-auto}"
 if [ -z "$REQ_MGR" ] || [ "$REQ_MGR" = "auto" ]; then
     CANDIDATES="$ALL_MANAGERS"
 else
     case "$REQ_MGR" in
-        me.weishu.kernelsu|com.rifsxd.ksunext)
+        one.su.kernelsu|me.weishu.kernelsu|com.rifsxd.ksunext)
             CANDIDATES="$REQ_MGR $REQ_MGR.pr" ;;
-        com.resukisu.resukisu)
-            CANDIDATES="$REQ_MGR $REQ_MGR.pr org.bakasu.bakasu" ;;
         *)
             CANDIDATES="$REQ_MGR" ;;
     esac
 fi
-
-is_onesu_ver() {
-    case "$1" in
-        samsung-v3.3.1*|*OneSU*|*onesu*) return 0 ;;
-    esac
-    [ "$2" = "32795" ]
-}
 
 MGR=""
 MGR_FLAVOR=""
@@ -86,18 +73,16 @@ for p in $CANDIDATES; do
     mv=$(printf '%s' "${ver:-}" | sed 's/^[vV]//')
     flavor=""
     case "$p" in
-        me.weishu.kernelsu|me.weishu.kernelsu.pr)
-            if is_onesu_ver "${ver:-}" "${vc:-}"; then
+        one.su.kernelsu|one.su.kernelsu.pr)
+            if [ "$mv" = "32778-6" ] || [ "${vc:-}" = "32778" ]; then
                 flavor=onesu
-            elif [ "$mv" = "3.3.1" ]; then
-                flavor=ksu
-            elif [ "$mv" = "3.3.2" ]; then
+            fi ;;
+        me.weishu.kernelsu|me.weishu.kernelsu.pr)
+            if [ "$mv" = "3.3.2" ]; then
                 flavor=ksu332
             fi ;;
         com.rifsxd.ksunext|com.rifsxd.ksunext.pr)
             if [ "$mv" = "3.4.2" ]; then flavor=ksun; fi ;;
-        com.resukisu.resukisu|com.resukisu.resukisu.pr|org.bakasu.bakasu)
-            if [ "$mv" = "4.2.0-rc3" ]; then flavor=rsksu; fi ;;
     esac
     if [ -z "$flavor" ]; then
         LAST_REASON="unsupported_version:$p:${ver:-unknown}:${vc:-unknown}"
@@ -122,19 +107,17 @@ if [ "$SELECTED" != 1 ]; then
         log "[ksu] manager check: $LAST_REASON"
     fi
     if [ "$REQ_MGR" = "auto" ] || [ -z "$REQ_MGR" ]; then
-        log "FAIL=no_supported_manager (install OneSU v3.3.1, KernelSU v3.3.1/v3.3.2, KernelSU-Next v3.4.2, or BakaSU/ReSukiSU v4.2.0-rc3)"
+        log "FAIL=no_supported_manager (install OneSU Manager v1.0, KernelSU v3.3.2, or KernelSU-Next v3.4.2)"
     else
-        log "FAIL=unsupported_manager (need OneSU v3.3.1, KernelSU v3.3.1/v3.3.2, KernelSU-Next v3.4.2, or BakaSU/ReSukiSU v4.2.0-rc3 for $REQ_MGR)"
+        log "FAIL=unsupported_manager (need OneSU Manager v1.0, KernelSU v3.3.2, or KernelSU-Next v3.4.2 for $REQ_MGR)"
     fi
     exit 1
 fi
 
 case "$MGR_FLAVOR" in
     onesu) MODULE_REL="$MODULE_99491_ONESU" ;;
-    ksu)   MODULE_REL="$MODULE_99491_KSU" ;;
     ksu332) MODULE_REL="$MODULE_99491_KSU332" ;;
     ksun)  MODULE_REL="$MODULE_99491_KSUN" ;;
-    rsksu) MODULE_REL="$MODULE_99491_RSKSU" ;;
     *)
         log "FAIL=internal_flavor ($MGR_FLAVOR)"
         exit 1 ;;

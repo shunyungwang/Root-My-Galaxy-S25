@@ -6,8 +6,8 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.shunyung.rootmygalaxy.s25"
-    android:versionCode="2"
-    android:versionName="2.0.0">
+    android:versionCode="3"
+    android:versionName="2.1.0">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="37" />
 
@@ -20,13 +20,12 @@
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
         <!-- KernelSU-family managers so getLaunchIntentForPackage can see them (Android 11+). -->
+        <package android:name="one.su.kernelsu" />
+        <package android:name="one.su.kernelsu.pr" />
         <package android:name="me.weishu.kernelsu" />
         <package android:name="me.weishu.kernelsu.pr" />
         <package android:name="com.rifsxd.ksunext" />
         <package android:name="com.rifsxd.ksunext.pr" />
-        <package android:name="com.resukisu.resukisu" />
-        <package android:name="com.resukisu.resukisu.pr" />
-        <package android:name="org.bakasu.bakasu" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

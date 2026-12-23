@@ -5,9 +5,8 @@ add a new version (for example KernelSU v3.3.3) or a new manager (a new SU app).
 
 Current support:
 
-- 98260 exploit: KernelSU (v3.3.1, v3.3.2), KernelSU-Next v3.4.2,
-  BakaSU/ReSukiSU v4.2.0-rc3.
-- 99491 exploit: OneSU v3.3.1, plus all managers of 98260.
+- 98260 exploit: OneSU Manager v1.0, KernelSU v3.3.2, KernelSU-Next v3.4.2.
+- 99491 exploit: the same managers as 98260, including OneSU Manager v1.0.
 
 Asset paths and SHA-256 values live in `app/assets/profiles/assets.json`.
 Profiles, code and scripts refer to asset IDs only and must not hard-code
@@ -30,11 +29,9 @@ use this name.
 
 | flavor | Manager | Package | Version check |
 |---|---|---|---|
-| `onesu` | OneSU v3.3.1 | `me.weishu.kernelsu` | versionName `samsung-v3.3.1*`, contains `onesu`, or versionCode 32795 |
-| `ksu` | KernelSU v3.3.1 | `me.weishu.kernelsu` (also `.pr`) | versionName `3.3.1` |
+| `onesu` | OneSU Manager v1.0 | `one.su.kernelsu` (also `.pr`) | versionName `32778-6` or versionCode 32778 |
 | `ksu332` | KernelSU v3.3.2 | `me.weishu.kernelsu` (also `.pr`) | versionName `3.3.2` |
 | `ksun` | KernelSU-Next v3.4.2 | `com.rifsxd.ksunext` (also `.pr`) | versionName `3.4.2` |
-| `rsksu` | BakaSU/ReSukiSU v4.2.0-rc3 | `com.resukisu.resukisu` (also `.pr`), `org.bakasu.bakasu` | versionName `4.2.0-rc3` |
 
 ## 2. Add a new version of an existing manager
 
@@ -159,7 +156,7 @@ Check and add each item:
 - `MANAGER_NAMES`, `MANAGER_PKGS`: add one row to the 98260 menu.
 - `MANAGER_NAMES_99491`, `MANAGER_PKGS_99491`, `FLAVORS_99491`: add one row
   and its flavor to the 99491 menu.
-- `isFlavorPkg()`: add `case "ksuXYZ": return !onesu && mv.equals("X.Y.Z");`.
+- `isFlavorPkg()`: add `case "ksuXYZ": return mv.equals("X.Y.Z");`.
 - `installedPkgForFlavor()`: add the new flavor to the same-package branch.
 - `resolve99491Manager()`: add the new flavor to the auto-detect list.
 - `selectedFlavor()`: if the ksu branch now holds more than one ksud, add the
@@ -261,15 +258,22 @@ Do all steps in section 2, plus:
      blocks in `run_99491.sh`.
    - Add the new flavor to `isFlavorPkg()`, `installedPkgForFlavor()` and
      `resolve99491Manager()`.
-4. If the module needs different `ko_patch` handling (for example ReSukiSU
-   changes `ksu_cred` to `init_cred`), add a branch in `endgame_s26u.c`.
+4. If the module needs different `ko_patch` handling (for example a module
+   has no `ksu_manager_appid` scalar), add a branch in `endgame_s26u.c`.
 5. Add the new manager license and source URL to `THIRD_PARTY_NOTICES.md`.
 6. Build the APK and test it on a real device.
 
 ## 4. Common errors
 
-- `uapi/supercall.h` not found: add `-I$(KSU_KERNEL_DIR)/..` to
-  `KSU_RUNNER_CFLAGS` in `kernel/Kbuild`.
+- `uapi/supercall.h` not found: add `-I$(KSU_KERNEL_DIR)/..` to both
+  `ccflags-y` and `KSU_RUNNER_CFLAGS` in `kernel/Kbuild`.
+- OneSU-Manager v1.0 build: apply
+  `poc/99491/patches/onesu-rkp-far-jump.patch` and
+  `poc/99491/patches/onesu-manager-kbuild-include.patch`; the default kernel
+  package is `one.su.kernelsu`. Before building the paired `ksud`, copy the
+  built module to `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`,
+  run the upstream `scripts/setup_cargo_config.py --ndk-root <NDK>`, and
+  build with `KSU_PACKAGE_NAME=one.su.kernelsu`. License: GPL-3.0.
 - bindgen panic: set `LIBCLANG_PATH` to the `bin` folder of the NDK.
 - vermagic mismatch: change `utsrelease.h` and `kernel.release` inside the
   container to the target release before you build.

@@ -52,8 +52,8 @@ STRUCT_FIELDS = {
     "cred_size", "cred_uid_offset", "cred_cap_effective_offset",
     "k_itimer_size", "k_itimer_rb_offset", "task_size", "task_cred_offset",
 }
-FLAVORS_98260 = ("ksu", "ksu332", "ksun", "rsksu")
-FLAVORS_99491 = ("onesu", "ksu", "ksu332", "ksun", "rsksu")
+FLAVORS_98260 = ("onesu", "ksu332", "ksun")
+FLAVORS_99491 = ("onesu", "ksu332", "ksun")
 
 ASSET_KINDS = {"payload", "ksud", "profile", "ko_syms", "module"}
 EXPLOITS = ("98260", "99491")

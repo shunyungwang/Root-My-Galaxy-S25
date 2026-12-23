@@ -776,7 +776,7 @@ static int patch_track_throne(uint8_t **pdata, size_t *plen,
 }
 
 /*
- * ReSukiSU/BakaSU has no ksu_manager_appid scalar: managers are crowned by
+ * Modules without a ksu_manager_appid scalar: managers are crowned by
  * do_track_throne() scanning /data/app and matched by APK signature, then
  * stored in ksu_manager_appid_list.  In a late load ksu_cred was copied from
  * the exploit child, whose cap_effective lacks CAP_DAC_READ_SEARCH, so that

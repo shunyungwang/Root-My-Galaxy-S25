@@ -4,12 +4,12 @@
 # Samsung Galaxy S25 kernel 6.6.127.  The exploit stage is the Root My Galaxy
 # SamTimer chain (timer UAF -> pipe R/W -> fake work -> call_usermodehelper ->
 # uhexec -> KSud late-load) for the selected kernel profile.  Only managers with a
-# published paired ksud (KernelSU, KernelSU Next, BakaSU/ReSukiSU) are allowed.
-# Adapted for Shunyung Wang, 2026.
+# published paired ksud (OneSU Manager, KernelSU v3.3.2, KernelSU Next v3.4.2)
+# are allowed.  Adapted for Shunyung Wang, 2026.
 set -u
 D=$(cd "$(dirname "$0")" && pwd)
 
-# Exploit dispatcher: 98260 (default) or 99491 (Wacom HID UAF, OneSU only).
+# Exploit dispatcher: 98260 (default) or 99491 (Wacom HID UAF).
 if [ "${CVE_EXPLOIT_MODE:-98260}" = "99491" ]; then
     exec sh "$D/run_99491.sh" "$@"
 fi
@@ -88,18 +88,16 @@ fi
 # Find the installed SU manager.  CVE_MANAGER_PKG comes from the app selector:
 # "auto" scans every supported manager, otherwise only the chosen package
 # (plus its variants) is used.
-ALL_MANAGERS="me.weishu.kernelsu me.weishu.kernelsu.pr \
-com.rifsxd.ksunext com.rifsxd.ksunext.pr \
-com.resukisu.resukisu com.resukisu.resukisu.pr org.bakasu.bakasu"
+ALL_MANAGERS="one.su.kernelsu one.su.kernelsu.pr \
+me.weishu.kernelsu me.weishu.kernelsu.pr \
+com.rifsxd.ksunext com.rifsxd.ksunext.pr"
 REQ_MGR="${CVE_MANAGER_PKG:-auto}"
 if [ -z "$REQ_MGR" ] || [ "$REQ_MGR" = "auto" ]; then
     CANDIDATES="$ALL_MANAGERS"
 else
     case "$REQ_MGR" in
-        me.weishu.kernelsu|com.rifsxd.ksunext)
+        one.su.kernelsu|me.weishu.kernelsu|com.rifsxd.ksunext)
             CANDIDATES="$REQ_MGR $REQ_MGR.pr" ;;
-        com.resukisu.resukisu)
-            CANDIDATES="$REQ_MGR $REQ_MGR.pr org.bakasu.bakasu" ;;
         *)
             CANDIDATES="$REQ_MGR" ;;
     esac
@@ -132,30 +130,24 @@ KSUD_ASSET=""
 KSUD_SHA=""
 MV=$(printf '%s' "$MGR_VER" | sed 's/^[vV]//')
 case "$MGR" in
+    one.su.kernelsu|one.su.kernelsu.pr)
+        FLAVOR=onesu
+        PAIRED_VER=32778-6
+        KSUD_ASSET="$KSUD_98260_ONESU"
+        KSUD_SHA="$KSUD_98260_ONESU_SHA256" ;;
     me.weishu.kernelsu|me.weishu.kernelsu.pr)
-        FLAVOR=ksu
-        case "$MV" in
-            3.3.1) PAIRED_VER=3.3.1
-                   KSUD_ASSET="$KSUD_98260_KSU"
-                   KSUD_SHA="$KSUD_98260_KSU_SHA256" ;;
-            3.3.2) PAIRED_VER=3.3.2
-                   KSUD_ASSET="$KSUD_98260_KSU332"
-                   KSUD_SHA="$KSUD_98260_KSU332_SHA256" ;;
-            *)     PAIRED_VER="3.3.1 or 3.3.2" ;;
-        esac ;;
+        FLAVOR=ksu332
+        PAIRED_VER=3.3.2
+        KSUD_ASSET="$KSUD_98260_KSU332"
+        KSUD_SHA="$KSUD_98260_KSU332_SHA256" ;;
     com.rifsxd.ksunext|com.rifsxd.ksunext.pr)
         FLAVOR=ksun
         PAIRED_VER=3.4.2
         KSUD_ASSET="$KSUD_98260_KSUN"
         KSUD_SHA="$KSUD_98260_KSUN_SHA256" ;;
-    com.resukisu.resukisu|com.resukisu.resukisu.pr|org.bakasu.bakasu)
-        FLAVOR=rsksu
-        PAIRED_VER=4.2.0-rc3
-        KSUD_ASSET="$KSUD_98260_RSKSU"
-        KSUD_SHA="$KSUD_98260_RSKSU_SHA256" ;;
     *)
         echo "[umh] manager $MGR is not in the Root My Galaxy paired list"
-        echo "FAIL=unsupported_manager (install KernelSU v3.3.1/v3.3.2, KernelSU-Next v3.4.2, or BakaSU/ReSukiSU v4.2.0-rc3)"
+        echo "FAIL=unsupported_manager (install OneSU Manager v1.0, KernelSU v3.3.2, or KernelSU-Next v3.4.2)"
         exit 1 ;;
 esac
 if [ "$MV" != "$PAIRED_VER" ]; then

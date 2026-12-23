@@ -100,9 +100,9 @@ app/assets/profiles/
       "kind": "payload",
       "path": "cve-2026-98260-app.so"
     },
-    "ksud_ksu_s9380zhsfdzl1": {
+    "ksud_onesu_s9380zhsfdzl1": {
       "kind": "ksud",
-      "path": "ksud-ksu-pa3q-S9380ZHSFDZL1-kdp"
+      "path": "ksud-onesu-pa3q-S9380ZHSFDZL1-kdp"
     },
     "ksud_ksu332_s9380zhsfdzl1": {
       "kind": "ksud",
@@ -111,10 +111,6 @@ app/assets/profiles/
     "ksud_ksun_s9380zhsfdzl1": {
       "kind": "ksud",
       "path": "ksud-ksun-pa3q-S9380ZHSFDZL1-kdp"
-    },
-    "ksud_rsksu_s9380zhsfdzl1": {
-      "kind": "ksud",
-      "path": "ksud-rsksu-pa3q-S9380ZHSFDZL1-kdp"
     },
     "profile_99491_s9380zhsfdzl1": {
       "kind": "profile",
@@ -126,13 +122,8 @@ app/assets/profiles/
     },
     "module_99491_onesu_s9380zhsfdzl1": {
       "kind": "module",
-      "path": "99491_ksu_module_6.6.bin",
-      "sha256": "a8662e95d01f3a0a07282b7da130a44567b3aab68dca218d48d57d971f06be27"
-    },
-    "module_99491_ksu_s9380zhsfdzl1": {
-      "kind": "module",
-      "path": "99491_module_ksu.ko",
-      "sha256": "68e6ce03464d8ec692c29509ed756d306c1e2aab0c0e75db251f3f19ccb43ee1"
+      "path": "99491_module_onesu.ko",
+      "sha256": "2f8d304b0e580f7a39583d79563fa0ee75b09c34f501b4457c542b5b979ae512"
     },
     "module_99491_ksu332_s9380zhsfdzl1": {
       "kind": "module",
@@ -143,11 +134,6 @@ app/assets/profiles/
       "kind": "module",
       "path": "99491_module_ksun.ko",
       "sha256": "4cf4b4fbe6914194fb126c4df769d9f6fbacd864909f44f6f358933a57d2e166"
-    },
-    "module_99491_rsksu_s9380zhsfdzl1": {
-      "kind": "module",
-      "path": "99491_module_rsksu.ko",
-      "sha256": "b35ff40b96d393a14c9a96a0a91bc82e5e715c057f55d490936c9ebc8ae5b75d"
     }
   }
 }
@@ -192,10 +178,9 @@ app/assets/profiles/
   "verified": true,
   "payload": "payload_98260_s9380zhsfdzl1",
   "ksud": {
-    "ksu": "ksud_ksu_s9380zhsfdzl1",
+    "onesu": "ksud_onesu_s9380zhsfdzl1",
     "ksu332": "ksud_ksu332_s9380zhsfdzl1",
-    "ksun": "ksud_ksun_s9380zhsfdzl1",
-    "rsksu": "ksud_rsksu_s9380zhsfdzl1"
+    "ksun": "ksud_ksun_s9380zhsfdzl1"
   },
   "offsets": {
     "trace_kmem_alloc": 0,
@@ -238,10 +223,8 @@ app/assets/profiles/
   "ko_syms_asset": "kosyms_99491_s9380zhsfdzl1",
   "modules": {
     "onesu": "module_99491_onesu_s9380zhsfdzl1",
-    "ksu": "module_99491_ksu_s9380zhsfdzl1",
     "ksu332": "module_99491_ksu332_s9380zhsfdzl1",
-    "ksun": "module_99491_ksun_s9380zhsfdzl1",
-    "rsksu": "module_99491_rsksu_s9380zhsfdzl1"
+    "ksun": "module_99491_ksun_s9380zhsfdzl1"
   }
 }
 ```
@@ -467,7 +450,7 @@ App 與 `gen_profiles.py` 要共用同一份規則。若其中一方新增欄位
   hash 字串。
 - 目前 `S9380ZHSFDZL1` 的 98260 和 99491 `verified` 都是 `true`。
 - 用同一個 S9380 設定檔建置 APK，資產檔名與內容和舊版相同；APK 版本改為
-  2.0.0，重建檔為 `dist/RootMyGalaxy-S25-v2.0.0.apk`。
+  2.1.0，重建檔為 `dist/RootMyGalaxy-S25-v2.1.0.apk`。
 - 98260 與 99491 的既有流程與錯誤代碼不變，綁定錯誤核心時仍會拒絕。
 - 在實機重新測試 98260 和 99491；沒有實機結果時，文件不可寫成已驗證。
 - 若任一項不成立，就停止遷移並修正，不可用相容性例外跳過檢查。

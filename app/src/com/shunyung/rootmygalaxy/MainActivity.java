@@ -69,7 +69,7 @@ import rikka.shizuku.ShizukuBinderWrapper;
 public class MainActivity extends Activity {
     private static final String TAG = "RootMyGalaxy";
     private static final String APP_NAME = "Root My Galaxy";
-    private static final String VERSION = "2.0.0";
+    private static final String VERSION = "2.1.0";
     private static final String AUTHOR = "Shunyung Wang";
     private static final String REPO = "Root-My-Galaxy-S25";
     private static final String WORK = "/data/local/tmp/cve98260";
@@ -85,49 +85,42 @@ public class MainActivity extends Activity {
     private static final String[] EXPLOIT_MODES = {"98260", "99491"};
     private static final String[] MANAGER_NAMES = {
             "",
-            "KernelSU v3.3.1",
             "KernelSU v3.3.2",
             "KernelSU Next v3.4.2",
-            "BakaSU / ReSukiSU v4.2.0-rc3",
+            "OneSU Manager v1.0",
     };
     private static final String[] MANAGER_PKGS = {
             "auto",
             "me.weishu.kernelsu",
-            "me.weishu.kernelsu",
             "com.rifsxd.ksunext",
-            "com.resukisu.resukisu",
+            "one.su.kernelsu",
     };
-    // Variants for each row above (.pr builds, old packages, alias packages).
+    // Variants for each row above (.pr builds, alias packages).
     private static final String[][] MANAGER_VARIANTS = {
+            {"one.su.kernelsu", "one.su.kernelsu.pr"},
             {"me.weishu.kernelsu", "me.weishu.kernelsu.pr"},
             {"com.rifsxd.ksunext", "com.rifsxd.ksunext.pr"},
-            {"com.resukisu.resukisu", "com.resukisu.resukisu.pr", "org.bakasu.bakasu"},
     };
     private static final String[] MANAGER_ALIASES = {
+            "one.su.kernelsu", "one.su.kernelsu.pr",
             "me.weishu.kernelsu", "me.weishu.kernelsu.pr",
             "com.rifsxd.ksunext", "com.rifsxd.ksunext.pr",
-            "com.resukisu.resukisu", "com.resukisu.resukisu.pr", "org.bakasu.bakasu",
     };
-    // CVE-2026-99491 supports the same three managers as 98260 plus the
-    // OneSU build (same package as KernelSU, distinguished by its version).
+    // CVE-2026-99491 offers the same managers as 98260, including OneSU Manager.
     private static final String[] MANAGER_NAMES_99491 = {
             "",
-            "OneSU v3.3.1",
-            "KernelSU v3.3.1",
+            "OneSU Manager v1.0",
             "KernelSU v3.3.2",
             "KernelSU Next v3.4.2",
-            "BakaSU / ReSukiSU v4.2.0-rc3",
     };
     private static final String[] MANAGER_PKGS_99491 = {
             "auto",
-            "me.weishu.kernelsu",
-            "me.weishu.kernelsu",
+            "one.su.kernelsu",
             "me.weishu.kernelsu",
             "com.rifsxd.ksunext",
-            "com.resukisu.resukisu",
     };
     private static final String[] FLAVORS_99491 = {
-            "auto", "onesu", "ksu", "ksu332", "ksun", "rsksu",
+            "auto", "onesu", "ksu332", "ksun",
     };
     private static final int REQ_SHIZUKU = 1001;
     private static final int MAX_UI_LINES = 600;
@@ -553,8 +546,8 @@ public class MainActivity extends Activity {
                 if (managerSpinner != null)
                     managerSpinner.setSelection("99491".equals(mode) ? manager99491Pos : manager98260Pos, false);
                 if ("99491".equals(mode))
-                    log(t("已切換到 CVE-2026-99491 — 支援 OneSU、KernelSU、KernelSU Next、BakaSU／ReSukiSU",
-                            "Switched to CVE-2026-99491 — supports OneSU, KernelSU, KernelSU Next, BakaSU/ReSukiSU"));
+                    log(t("已切換到 CVE-2026-99491 — 支援 OneSU Manager、KernelSU v3.3.2、KernelSU Next v3.4.2",
+                            "Switched to CVE-2026-99491 — supports OneSU Manager, KernelSU v3.3.2, KernelSU Next v3.4.2"));
                 else
                     log(t("已切換到 CVE-2026-98260", "Switched to CVE-2026-98260"));
                 applyLanguage();
@@ -574,8 +567,8 @@ public class MainActivity extends Activity {
                 + (activeProfile != null
                 ? activeProfile.core.release + " (" + activeProfile.core.displayName + ")"
                 : t("目前核心不支援", "current kernel not supported")));
-        log(t("支援漏洞：CVE-2026-98260、CVE-2026-99491（OneSU／KernelSU／KernelSU Next／BakaSU-ReSukiSU）",
-                "Exploits: CVE-2026-98260, CVE-2026-99491 (OneSU / KernelSU / KernelSU Next / BakaSU-ReSukiSU)"));
+        log(t("支援漏洞：CVE-2026-98260、CVE-2026-99491（OneSU Manager／KernelSU v3.3.2／KernelSU Next v3.4.2）",
+                "Exploits: CVE-2026-98260, CVE-2026-99491 (OneSU Manager / KernelSU v3.3.2 / KernelSU Next v3.4.2)"));
         log(t("請先啟動 Shizuku，再按「一鍵 Root」",
                 "Start Shizuku first, then tap One-Tap Root"));
         JobState active = JobState.current();
@@ -676,9 +669,7 @@ public class MainActivity extends Activity {
                 return t("自動偵測已安裝的 SU 管理器",
                         "Auto-detect installed SU manager");
             String extra = "";
-            if (position == 1)
-                extra = zh() ? "（OneSU 版）" : " (OneSU build)";
-            else if (position == 2 || position == 3)
+            if (position == 2)
                 extra = zh() ? "（官方版）" : " (official)";
             return MANAGER_NAMES_99491[position] + "  ·  " + MANAGER_PKGS_99491[position] + extra;
         }
@@ -730,15 +721,13 @@ public class MainActivity extends Activity {
                         + profileInfoText() + "\n\n"
                         + "CVE-2026-98260 — Linux kernel POSIX CPU timer use-after-free.\n"
                         + "CVE-2026-99491 — Wacom HID use-after-free.\n\n"
-                        + t("98260 管理器：KernelSU v3.3.1／v3.3.2、KernelSU Next v3.4.2、"
-                                + "BakaSU／ReSukiSU v4.2.0-rc3。\n"
-                                + "99491 管理器：OneSU v3.3.1、KernelSU v3.3.1／v3.3.2、KernelSU Next v3.4.2、"
-                                + "BakaSU／ReSukiSU v4.2.0-rc3。\n\n"
+                        + t("98260 管理器：OneSU Manager v1.0、KernelSU v3.3.2、"
+                                + "KernelSU Next v3.4.2。\n"
+                                + "99491 管理器：同上。\n\n"
                                 + "僅供在自己的裝置上測試與研究。",
-                        "98260 managers: KernelSU v3.3.1/v3.3.2, KernelSU Next v3.4.2, "
-                                + "BakaSU/ReSukiSU v4.2.0-rc3.\n"
-                                + "99491 managers: OneSU v3.3.1, KernelSU v3.3.1/v3.3.2, KernelSU Next v3.4.2, "
-                                + "BakaSU/ReSukiSU v4.2.0-rc3.\n\n"
+                        "98260 managers: OneSU Manager v1.0, KernelSU v3.3.2, "
+                                + "KernelSU Next v3.4.2.\n"
+                                + "99491 managers: same list.\n\n"
                                 + "For testing and research on devices you own."))
                 .setPositiveButton(t("關閉", "Close"), null)
                 .show();
@@ -1112,11 +1101,13 @@ public class MainActivity extends Activity {
         if (is99491()) {
             String mgr = resolve99491Manager();
             if (mgr == null) {
-                log(t("CVE-2026-99491 需要下列其中一種管理器：OneSU v3.3.1、KernelSU v3.3.1／v3.3.2、KernelSU-Next v3.4.2、BakaSU／ReSukiSU v4.2.0-rc3",
-                        "CVE-2026-99491 needs one of: OneSU v3.3.1, KernelSU v3.3.1/v3.3.2, KernelSU-Next v3.4.2, BakaSU/ReSukiSU v4.2.0-rc3"));
-                String v = managerVersion("me.weishu.kernelsu");
-                if (v != null)
-                    log(t("目前 me.weishu.kernelsu 版本：", "Installed me.weishu.kernelsu version: ") + v);
+                log(t("CVE-2026-99491 需要下列其中一種管理器：OneSU Manager v1.0、KernelSU v3.3.2、KernelSU-Next v3.4.2",
+                        "CVE-2026-99491 needs one of: OneSU Manager v1.0, KernelSU v3.3.2, KernelSU-Next v3.4.2"));
+                for (String p : new String[]{"one.su.kernelsu", "me.weishu.kernelsu", "com.rifsxd.ksunext"}) {
+                    String v = managerVersion(p);
+                    if (v != null)
+                        log(t("目前 " + p + " 版本：", "Installed " + p + " version: ") + v);
+                }
                 log(t("請安裝/選擇對應版本的管理器 — 已中止",
                         "Install/select a matching manager version — aborted"));
                 return;
@@ -1171,16 +1162,15 @@ public class MainActivity extends Activity {
         if (pkg == null)
             return "";
         switch (pkg) {
+            case "one.su.kernelsu":
+            case "one.su.kernelsu.pr":
+                return "onesu";
             case "me.weishu.kernelsu":
             case "me.weishu.kernelsu.pr":
-                return "ksu";
+                return "ksu332";
             case "com.rifsxd.ksunext":
             case "com.rifsxd.ksunext.pr":
                 return "ksun";
-            case "com.resukisu.resukisu":
-            case "com.resukisu.resukisu.pr":
-            case "org.bakasu.bakasu":
-                return "rsksu";
             default:
                 return "";
         }
@@ -1298,37 +1288,21 @@ public class MainActivity extends Activity {
         }
     }
 
-    private boolean isOneSuPkg(String pkg) {
-        try {
-            PackageInfo pi = getPackageManager().getPackageInfo(pkg, 0);
-            String vn = pi.versionName == null ? "" : pi.versionName;
-            String lower = vn.toLowerCase(Locale.US);
-            return vn.startsWith("samsung-v3.3.1") || lower.contains("onesu")
-                    || pi.getLongVersionCode() == 32795L;
-        } catch (Throwable e) {
-            return false;
-        }
-    }
-
     private boolean isFlavorPkg(String pkg, String flavor) {
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(pkg, 0);
             String vn = pi.versionName == null ? "" : pi.versionName;
-            String lower = vn.toLowerCase(Locale.US);
             String mv = vn.replaceFirst("^[vV]", "");
-            boolean onesu = vn.startsWith("samsung-v3.3.1") || lower.contains("onesu")
-                    || pi.getLongVersionCode() == 32795L;
+            long vc = pi.getLongVersionCode();
             switch (flavor) {
                 case "onesu":
-                    return onesu;
-                case "ksu":
-                    return !onesu && mv.equals("3.3.1");
+                    return ("one.su.kernelsu".equals(pkg)
+                            || "one.su.kernelsu.pr".equals(pkg))
+                            && (mv.equals("32778-6") || vc == 32778L);
                 case "ksu332":
-                    return !onesu && mv.equals("3.3.2");
+                    return mv.equals("3.3.2");
                 case "ksun":
                     return mv.equals("3.4.2");
-                case "rsksu":
-                    return mv.equals("4.2.0-rc3");
                 default:
                     return false;
             }
@@ -1341,16 +1315,13 @@ public class MainActivity extends Activity {
         String[] pkgs;
         switch (flavor) {
             case "onesu":
-            case "ksu":
+                pkgs = new String[]{"one.su.kernelsu", "one.su.kernelsu.pr"};
+                break;
             case "ksu332":
                 pkgs = new String[]{"me.weishu.kernelsu", "me.weishu.kernelsu.pr"};
                 break;
             case "ksun":
                 pkgs = new String[]{"com.rifsxd.ksunext", "com.rifsxd.ksunext.pr"};
-                break;
-            case "rsksu":
-                pkgs = new String[]{"com.resukisu.resukisu", "com.resukisu.resukisu.pr",
-                        "org.bakasu.bakasu"};
                 break;
             default:
                 return null;
@@ -1367,7 +1338,7 @@ public class MainActivity extends Activity {
         String flavor = selectedFlavor99491();
         if (!"auto".equals(flavor))
             return installedPkgForFlavor(flavor);
-        for (String f : new String[]{"onesu", "ksu332", "ksu", "ksun", "rsksu"}) {
+        for (String f : new String[]{"onesu", "ksu332", "ksun"}) {
             String pkg = installedPkgForFlavor(f);
             if (pkg != null)
                 return pkg;

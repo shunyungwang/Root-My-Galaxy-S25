@@ -5,9 +5,8 @@
 
 目前支援：
 
-- 98260 漏洞：KernelSU（v3.3.1、v3.3.2）、KernelSU-Next v3.4.2、
-  BakaSU／ReSukiSU v4.2.0-rc3。
-- 99491 漏洞：OneSU v3.3.1，加上 98260 的全部管理器。
+- 98260 漏洞：OneSU Manager v1.0、KernelSU v3.3.2、KernelSU-Next v3.4.2。
+- 99491 漏洞：與 98260 相同的管理器，包含 OneSU Manager v1.0。
 
 資產路徑與 SHA-256 集中在 `app/assets/profiles/assets.json`；設定檔、程式與
 腳本只引用資產 ID，不可寫死資產檔名。設定檔位於 `app/assets/profiles/`：
@@ -28,11 +27,9 @@
 
 | flavor | 管理器 | 套件 | 版本判斷 |
 |---|---|---|---|
-| `onesu` | OneSU v3.3.1 | `me.weishu.kernelsu` | versionName `samsung-v3.3.1*`、含 `onesu` 或 versionCode 32795 |
-| `ksu` | KernelSU v3.3.1 | `me.weishu.kernelsu`（含 `.pr`） | versionName `3.3.1` |
+| `onesu` | OneSU Manager v1.0 | `one.su.kernelsu`（含 `.pr`） | versionName `32778-6` 或 versionCode 32778 |
 | `ksu332` | KernelSU v3.3.2 | `me.weishu.kernelsu`（含 `.pr`） | versionName `3.3.2` |
 | `ksun` | KernelSU-Next v3.4.2 | `com.rifsxd.ksunext`（含 `.pr`） | versionName `3.4.2` |
-| `rsksu` | BakaSU／ReSukiSU v4.2.0-rc3 | `com.resukisu.resukisu`（含 `.pr`）、`org.bakasu.bakasu` | versionName `4.2.0-rc3` |
 
 ## 二、加入同一個管理器的新版本
 
@@ -146,7 +143,7 @@ repo 內，預設路徑可直接使用；`profile_modules.h` 白名單由
 - `MANAGER_NAMES`、`MANAGER_PKGS`：98260 選單加一列。
 - `MANAGER_NAMES_99491`、`MANAGER_PKGS_99491`、`FLAVORS_99491`：
   99491 選單加一列和對應 flavor。
-- `isFlavorPkg()`：新增 `case "ksuXYZ": return !onesu && mv.equals("X.Y.Z");`。
+- `isFlavorPkg()`：新增 `case "ksuXYZ": return mv.equals("X.Y.Z");`。
 - `installedPkgForFlavor()`：把新 flavor 加到同一套件的分支。
 - `resolve99491Manager()`：自動偵測清單加入新 flavor。
 - `selectedFlavor()`：若 ksu 分支同時放多個 ksud，要把新檔加進該分支。
@@ -234,15 +231,22 @@ python scripts/check_consistency.py --ksu-src <乾淨 KSU 來源> \
    - `run_99491.sh` 的 `ALL_MANAGERS`、候選套件、`case` 全部加入。
    - `isFlavorPkg()`、`installedPkgForFlavor()`、`resolve99491Manager()`
      加入新 flavor。
-4. 若模組需要不同的 `ko_patch` 處理（例如 ReSukiSU 把 `ksu_cred` 改成
-   `init_cred`），在 `endgame_s26u.c` 加上對應分支。
+4. 若模組需要不同的 `ko_patch` 處理（例如模組沒有 `ksu_manager_appid`），
+   在 `endgame_s26u.c` 加上對應分支。
 5. 在 `THIRD_PARTY_NOTICES.md` 加上新管理器的授權與來源網址。
 6. 建置 APK 並在實機測試。
 
 ## 四、常見錯誤
 
-- `uapi/supercall.h` 找不到：在 `kernel/Kbuild` 的
-  `KSU_RUNNER_CFLAGS` 加 `-I$(KSU_KERNEL_DIR)/..`。
+- `uapi/supercall.h` 找不到：在 `kernel/Kbuild` 的 `ccflags-y` 和
+  `KSU_RUNNER_CFLAGS` 都加上 `-I$(KSU_KERNEL_DIR)/..`。
+- OneSU-Manager v1.0 建置：套用
+  `poc/99491/patches/onesu-rkp-far-jump.patch` 與
+  `poc/99491/patches/onesu-manager-kbuild-include.patch`；核心預設套件為
+  `one.su.kernelsu`。編譯配對 `ksud` 前，先把編好的模組複製到
+  `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`，執行上游的
+  `scripts/setup_cargo_config.py --ndk-root <NDK>`，並以
+  `KSU_PACKAGE_NAME=one.su.kernelsu` 建置。授權為 GPL-3.0。
 - bindgen panic：設定 `LIBCLANG_PATH` 到 NDK 的 `bin`。
 - vermagic 不符：確認容器內的 `utsrelease.h` 和 `kernel.release`
   已改成目標 release 再編譯。

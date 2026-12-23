@@ -5,13 +5,12 @@
  * turns that into a persistent KernelSU install, using the same module and
  * flow as the 98260 app:
  *
- *   - fail closed unless uname -r matches a kernel profile, a KernelSU
- *     manager (including OneSU) is installed, and the module SHA-256 is in
- *     the whitelist generated from that profile's assets.json entries;
+ *   - fail closed unless uname -r matches a kernel profile, a KernelSU-family
+ *     manager (including OneSU Manager) is installed, and the module SHA-256
+ *     is in the whitelist generated from that profile's assets.json entries;
  *   - patch the module for this boot with ko_patch.c (vermagic, kallsyms
  *     VAs from the pinned ko-syms table, track_throne -> init_cred); the
- *     pinned module keeps its own late-load flag, so OneSU reports
- *     "Working [Jailbreak mode]";
+ *     pinned module keeps its own late-load flag;
  *   - the victim child loads it with finit_module(..., "allow_shell=1");
  *   - GRANT_ROOT through the KernelSU reboot magic, then install ksud and
  *     verify su from the parent.
@@ -40,7 +39,7 @@
 
 #include "s26u_runtime.h"
 #include "profile_modules.h"
-#define KSU_PKG   "me.weishu.kernelsu"
+#define KSU_PKG   "one.su.kernelsu"
 
 #define KSU_MAGIC1 0xdeadbeefU
 #define KSU_MAGIC2 0xcafebabeU
@@ -360,7 +359,7 @@ static int grant_root(void)
     int fd = -1;
     long rc, g;
 
-    /* Try prctl-based KernelSU grant first (works on newer KSU/OneSU forks). */
+    /* Try prctl-based KernelSU grant first (works on newer KSU/OneSU-family forks). */
     errno = 0;
     rc = syscall(SYS_prctl, 0xdeadbeefu, 0u, 0u, 0u, 0u);
     printf("[ksu] prctl grant rc=%ld errno=%d uid=%d euid=%d\n", rc, errno,
@@ -574,12 +573,13 @@ static int find_manager(char *apk, size_t apkcap, char *lib, size_t libcap,
                         int *appid)
 {
     static const char *known[] = {
+        "one.su.kernelsu",
+        "one.su.kernelsu.pr",
         "com.rifsxd.ksunext",
         "me.weishu.kernelsu",
         "com.derq31.kernelsu",
         "com.kowx712.kernelsu",
         "com.sukisu.ultra",
-        "com.resukisu.resukisu",
         "com.king.kernelsu",
         "com.dark.ksu.manager",
         NULL
@@ -777,7 +777,7 @@ static void ensure_ksud_path(void)
         snprintf(g_ksud, sizeof(g_ksud), "%s", ks);
 }
 
-/* OneSU's `late-load` daemonizes before it runs the module stages and only
+/* OneSU Manager's `late-load` daemonizes before it runs the module stages and only
  * force-stops/restarts the manager after every stage finishes.  Watching the
  * manager pid is therefore a reliable completion signal: until it changes (or
  * appears, if the manager was not running), late-load is still applying module
@@ -878,8 +878,7 @@ static int restore_feature_snapshot(void)
                      out, sizeof(out), 15000);
 }
 
-/* Success path: restore the saved shell policy for next boot, persist
- * su_request=0 so unapproved apps are denied silently (no prompt), and leave
+/* Success path: restore the saved shell policy for next boot and leave
  * shell su open in runtime for this app-launched boot. */
 static int finalize_feature_config(void)
 {
@@ -888,9 +887,8 @@ static int finalize_feature_config(void)
 
     if (rc != 0)
         printf("[ksu] feature snapshot restore rc=%d; keeping current feature state\n", rc);
-    return stage_cmd("/data/adb/ksud feature set su_request 0 >/dev/null 2>&1; "
-                     "/data/adb/ksud feature save >/dev/null 2>&1; "
-                     "/data/adb/ksud feature set shell_su_adb_only 0 >/dev/null 2>&1",
+    return stage_cmd("/data/adb/ksud feature set shell_su_adb_only 0 >/dev/null 2>&1; "
+                     "/data/adb/ksud feature save >/dev/null 2>&1",
                      out, sizeof(out), 15000);
 }
 
@@ -927,26 +925,21 @@ static int stage_install(void)
                     "ln -sf /data/adb/ksud /data/adb/ksu/bin/ksud",
                     out, sizeof(out), 10000);
 
-    /* The kernel module is already live, so OneSU's late-load command skips
-     * loading its own (possibly mismatched) ko and instead runs the full
-     * late-load userspace path. That path installs ksud assets, applies stage
-     * scripts, and reapplies the saved feature config. Back up the user's
-     * config once, disable unapproved-app prompts (su_request 0: same silent
-     * deny as KernelSU-Next without its request gate), and keep shell su
-     * usable for this app-launched session. */
-    /* shell_su_adb_only and su_request are OneSU-only feature keys; the
-     * KernelSU-Next ksud shipped in the manager APK rejects them.  Apply
-     * them best-effort and keep going when the installed ksud is not OneSU
-     * (only OneSU kernels have those gates; su already works via
-     * allow_shell=1). */
+    /* The kernel module is already live, so late-load skips loading its own
+     * (possibly mismatched) ko and instead runs the full late-load userspace
+     * path. That path installs ksud assets, applies stage scripts, and
+     * reapplies the saved feature config. Back up the user's config once and
+     * keep shell su usable for this app-launched session. */
+    /* shell_su_adb_only is a OneSU Manager feature key; other managers' ksud
+     * rejects it. Apply it best-effort and keep going (only OneSU Manager
+     * kernels have that gate; su already works via allow_shell=1). */
     rc = stage_cmd("if [ ! -f /data/adb/ksu/.feature_config.1root.bak ] && "
                    "[ -f /data/adb/ksu/.feature_config ]; then "
                    "cp -f /data/adb/ksu/.feature_config /data/adb/ksu/.feature_config.1root.bak; fi; "
                    "/data/adb/ksud feature set shell_su_adb_only 0 >/dev/null 2>&1; "
-                   "/data/adb/ksud feature set su_request 0 >/dev/null 2>&1; "
                    "/data/adb/ksud feature save >/dev/null 2>&1; exit 0",
                    out, sizeof(out), 15000);
-    printf("[ksu] temporary feature policy rc=%d (OneSU keys best-effort)\n", rc);
+    printf("[ksu] temporary feature policy rc=%d (shell_su_adb_only best-effort)\n", rc);
     int late_ok = 0;
     if (g_manager_pkg[0]) {
         int before = manager_pid();
@@ -968,7 +961,6 @@ static int stage_install(void)
     }
 
     (void)stage_cmd("/data/adb/ksud feature set su_compat 1; "
-                    "/data/adb/ksud feature set su_request 0; "
                     "/data/adb/ksud feature set sulog 1; "
                     "/data/adb/ksud feature set shell_su_adb_only 0; "
                     "/data/adb/ksud feature set zygisk 1 2>/dev/null; "
@@ -976,7 +968,7 @@ static int stage_install(void)
                     out, sizeof(out), 15000);
 
     /* Apply module/userspace stages now. late-load should handle this, but on
-     * some OneSU/LKM setups modules still don't activate until a soft reboot.
+     * some OneSU Manager/LKM setups modules still don't activate until a soft reboot.
      * Running these explicitly (best-effort) makes active modules take effect
      * in the current session when the kernel supports it. */
     rc = stage_cmd("/data/adb/ksud post-fs-data", out, sizeof(out), 60000);

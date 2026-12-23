@@ -34,13 +34,16 @@ RUN99491 = ASSETS / "run_99491.sh"
 PROFILE_ENV = ASSETS / "profile_env.sh"
 MANIFEST = ROOT / "app" / "AndroidManifest.xml"
 KERNEL_HEADER = ROOT / "src" / "kernel_profile.h"
-APK = ROOT / "dist" / "RootMyGalaxy-S25-v2.0.0.apk"
+APK = ROOT / "dist" / "RootMyGalaxy-S25-v2.1.0.apk"
 GEN = ROOT / "scripts" / "gen_profiles.py"
 BUILD_KSU = ROOT / "scripts" / "build_ksu.sh"
 UPDATE_SYMS = ROOT / "scripts" / "update_ko_syms.py"
 OLD_MODULE_HASHES = (
     "0a45fdd0e95a3bbf7776a6e404dfd4d736590ed6ef9e3b817696802839215ec2",
     "00a4cd9a77cd3ad7089739baf646328f2b3e4e6a750aa72715f5631b2e81a6d2",
+    "a8662e95d01f3a0a07282b7da130a44567b3aab68dca218d48d57d971f06be27",
+    "68e6ce03464d8ec692c29509ed756d306c1e2aab0c0e75db251f3f19ccb43ee1",
+    "b35ff40b96d393a14c9a96a0a91bc82e5e715c057f55d490936c9ebc8ae5b75d",
 )
 
 errors = []
@@ -157,6 +160,9 @@ def main():
     pkgs99491 = java_array(jtext, "MANAGER_PKGS_99491")
     flavors99491 = java_array(jtext, "FLAVORS_99491")
     aliases = java_array(jtext, "MANAGER_ALIASES") or []
+    check(all(p in aliases for p in ("one.su.kernelsu", "one.su.kernelsu.pr")),
+          "OneSU Manager packages are in MANAGER_ALIASES",
+          "OneSU Manager packages are missing from MANAGER_ALIASES")
 
     check(names98260 is not None and pkgs98260 is not None
           and len(names98260) == len(pkgs98260) and len(names98260) > 1
@@ -203,9 +209,9 @@ def main():
               "installedPkgForFlavor has no case for %s" % flavor)
         check(flavor in auto_flavors, "resolve99491Manager auto list has %s" % flavor,
               "resolve99491Manager auto list misses %s" % flavor)
-    check(all(f in selected_flavors for f in ("ksu", "ksun", "rsksu")),
-          "selectedFlavor returns ksu/ksun/rsksu",
-          "selectedFlavor misses one of ksu/ksun/rsksu")
+    check(all(f in selected_flavors for f in ("onesu", "ksu332", "ksun")),
+          "selectedFlavor returns onesu/ksu332/ksun",
+          "selectedFlavor misses one of onesu/ksu332/ksun")
 
     # ---- 3. Rule parity between gen_profiles.py and KernelProfiles.java ----
     jsets = java_set_constants(pjtext)
@@ -312,6 +318,50 @@ def main():
     check("profiles/index.json" in mtext and all(r not in mtext for r in releases),
           "AndroidManifest x_kernel_profile refers to the profile index",
           "AndroidManifest hard-codes a kernel release or misses profiles/index.json")
+    check("<package android:name=\"one.su.kernelsu\" />" in mtext
+          and "<package android:name=\"one.su.kernelsu.pr\" />" in mtext,
+          "AndroidManifest queries OneSU Manager packages",
+          "AndroidManifest misses OneSU Manager packages")
+
+    legacy_hits = []
+    for name, text in (("MainActivity.java", jtext), ("run.sh", rtext),
+                       ("run_99491.sh", r91)):
+        for marker in ("samsung-v3.3.1", "32795", "is_onesu_ver",
+                       "isOneSuPkg", "99491_ksu_module_6.6.bin"):
+            if marker in text:
+                legacy_hits.append("%s: %s" % (name, marker))
+    check(not legacy_hits,
+          "legacy OneSU manager support is removed from app and scripts",
+          "legacy OneSU markers remain: " + ", ".join(legacy_hits))
+    check(all("32778-6" in text for text in (jtext, rtext, r91))
+          and all("one.su.kernelsu" in text for text in (rtext, r91)),
+          "OneSU Manager package and version checks are present",
+          "OneSU Manager package/version check is missing")
+
+    removed_pkgs = ("com.resukisu.resukisu", "com.resukisu.resukisu.pr",
+                    "org.bakasu.bakasu")
+    removed_hits = [p for p in removed_pkgs
+                    if p in aliases or p in mtext or p in rtext or p in r91]
+    check(not removed_hits,
+          "BakaSU/ReSukiSU packages are removed from app and scripts",
+          "BakaSU/ReSukiSU packages remain: " + ", ".join(removed_hits))
+    check(all(f not in gp.FLAVORS_98260 and f not in gp.FLAVORS_99491
+              for f in ("ksu", "rsksu")),
+          "KernelSU v3.3.1 and BakaSU/ReSukiSU flavors are removed",
+          "removed manager flavor is still defined")
+    v331_hits = [name for name, text in (("MainActivity.java", jtext),
+                                          ("run.sh", rtext),
+                                          ("run_99491.sh", r91))
+                 if "3.3.1" in text]
+    check(not v331_hits,
+          "KernelSU v3.3.1 version references are removed",
+          "KernelSU v3.3.1 references remain: " + ", ".join(v331_hits))
+
+    notice_text = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    check((ROOT / "licenses" / "OneSU-Manager-GPL-3.0.txt").is_file()
+          and "OneSU-Manager" in notice_text and "GPL-3.0" in notice_text,
+          "OneSU-Manager notice and GPL-3.0 license text are present",
+          "OneSU-Manager notice or GPL-3.0 license text is missing")
 
     # ---- 6. Shell profile loader and scripts ----
     env_keys = set()

@@ -1,6 +1,6 @@
 # CVE-2026-99491 profile for SM-S9380 (Galaxy S25 Ultra), S9380ZHSFDZL1
 # Derived from S9380 boot.img (ZHSFDZL1): BTF + kallsyms + input_allocate_device disassembly.
-# Verified on device (SM-S9380, 2026-12-19): 99491 root OK with OneSU android15-6.6 module.
+# Verified on device (SM-S9380, 2026-12-19): 99491 root OK with the KernelSU v3.3.2 android15-6.6 module.
 release=6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k
 android=17
 oneui=One UI 9.0

@@ -52,8 +52,8 @@ final class KernelProfiles {
             "cred_size", "cred_uid_offset", "cred_cap_effective_offset",
             "k_itimer_size", "k_itimer_rb_offset", "task_size",
             "task_cred_offset");
-    static final String[] FLAVORS_98260 = {"ksu", "ksu332", "ksun", "rsksu"};
-    static final String[] FLAVORS_99491 = {"onesu", "ksu", "ksu332", "ksun", "rsksu"};
+    static final String[] FLAVORS_98260 = {"onesu", "ksu332", "ksun"};
+    static final String[] FLAVORS_99491 = {"onesu", "ksu332", "ksun"};
 
     private static final Set<String> ASSET_KINDS =
             Set.of("payload", "ksud", "profile", "ko_syms", "module");

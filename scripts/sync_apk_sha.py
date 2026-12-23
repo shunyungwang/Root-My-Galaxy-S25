@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-APK = ROOT / "dist" / "RootMyGalaxy-S25-v2.0.0.apk"
+APK = ROOT / "dist" / "RootMyGalaxy-S25-v2.1.0.apk"
 READMES = [ROOT / "README.md", ROOT / "README.zh-TW.md"]
 LINE = re.compile(r"^(SHA-256[:：]\s*`)([0-9a-f]{64})(`)$", re.M)
 
