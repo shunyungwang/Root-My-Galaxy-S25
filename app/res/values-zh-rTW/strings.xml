@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Root My Galaxy</string>
+
+    <!-- 前景任務通知 -->
+    <string name="job_channel_name">Root My Galaxy 背景任務</string>
+    <string name="job_channel_description">Root 或清理任務執行期間保持 Root My Galaxy 運作</string>
+    <string name="job_notification_running">背景任務執行中</string>
+
+    <!-- 主畫面標籤 -->
+    <string name="label_root_status">Root 狀態</string>
+    <string name="label_exploit">漏洞</string>
+    <string name="label_su_manager">SU 管理器</string>
+    <string name="action_root">一鍵 Root</string>
+    <string name="action_clean">清理</string>
+    <string name="action_export_log">匯出日誌</string>
+    <string name="label_log">執行日誌</string>
+    <string name="action_copy">複製</string>
+    <string name="auto_manager">自動偵測已安裝的 SU 管理器</string>
+    <string name="byline_prefix">作者：</string>
+
+    <!-- 核心設定檔狀態 -->
+    <string name="status_loading_profiles">正在載入核心設定檔…</string>
+    <string name="status_kernel_profile_matched">核心剖面相符</string>
+    <string name="status_kernel_not_supported">核心不支援</string>
+    <string name="status_kernel_profile_error">核心設定檔錯誤</string>
+    <string name="profile_error_prefix">核心設定檔錯誤：</string>
+    <string name="kernel_profile_prefix">核心設定檔：</string>
+    <string name="kernel_not_supported_inline">目前核心不支援</string>
+    <string name="unsupported_kernel_supported">目前核心不支援。支援：%1$s</string>
+    <string name="exploits_supported">支援漏洞：CVE-2026-98260、CVE-2026-99491（%1$s）</string>
+    <string name="start_shizuku_hint">請先啟動 Shizuku，再按「一鍵 Root」</string>
+    <string name="bg_job_running">背景任務仍在執行：%1$s — 控制項已鎖定</string>
+    <string name="job_kind_run">Root 執行中</string>
+    <string name="job_kind_clean">清理中</string>
+    <string name="exploit_not_available">未提供</string>
+    <string name="verified">已驗證</string>
+    <string name="unverified">未驗證</string>
+    <string name="log_welcome">Root My Galaxy v%1$s — 作者 %2$s</string>
+    <string name="loading_profiles_wait">核心設定檔仍在載入，請稍候</string>
+
+    <!-- 關於對話框 -->
+    <string name="about_title">關於 %1$s</string>
+    <string name="about_author">作者：%1$s</string>
+    <string name="about_repo">倉庫：%1$s</string>
+    <string name="about_profile_heading">核心設定檔：\n</string>
+    <string name="about_managers">98260 管理器：%1$s。\n99491 管理器：同上。\n\n僅供在自己的裝置上測試與研究。</string>
+    <string name="action_close">關閉</string>
+
+    <!-- Shizuku 與 Root 狀態 -->
+    <string name="shizuku_permission_result_prefix">Shizuku 權限結果=</string>
+    <string name="shizuku_not_running_start">Shizuku 尚未執行 — 請先啟動 Shizuku</string>
+    <string name="shizuku_granted">Shizuku 權限已授予</string>
+    <string name="shizuku_requesting">正在請求 Shizuku 權限 — 授權後會自動繼續</string>
+    <string name="shizuku_status_check_failed_prefix">Shizuku 狀態檢查失敗：</string>
+    <string name="shizuku_unavailable">無法偵測</string>
+    <string name="shizuku_not_running">未執行</string>
+    <string name="shizuku_not_granted">執行中 · 未授權</string>
+    <string name="shizuku_granted_status">執行中 · 已授權</string>
+    <string name="shizuku_not_running_adb">Shizuku 尚未執行 — 請啟動 Shizuku 並允許 ADB 存取</string>
+    <string name="shizuku_check_failed_prefix">Shizuku 檢查失敗：</string>
+    <string name="root_checking">偵測中…</string>
+    <string name="root_rooted">已 Root</string>
+    <string name="root_not_rooted">未 Root</string>
+
+    <!-- 一鍵 Root 檢查 -->
+    <string name="job_already_running_wait">已有任務正在執行，請稍候</string>
+    <string name="job_already_running_retry">已有任務正在執行，請稍後再試</string>
+    <string name="aborted_invalid_profile">已中止：設定檔無效</string>
+    <string name="kernel_mismatch_prefix">核心版本不符：目前=</string>
+    <string name="aborted_suffix">" — 已中止"</string>
+    <string name="no_profile_for_exploit">目前核心沒有 CVE-2026-%1$s 的設定檔 — 已中止</string>
+    <string name="unverified_profile_log">此設定檔尚未實機驗證：CVE-2026-%1$s</string>
+    <string name="unverified_profile_title">未驗證的設定檔</string>
+    <string name="unverified_profile_message">CVE-2026-%1$s 的設定檔尚未在實機驗證，可能失敗或造成核心 panic。仍要繼續嗎？</string>
+    <string name="action_continue">繼續</string>
+    <string name="action_cancel">取消</string>
+    <string name="cancelled_unverified">已取消未驗證設定檔</string>
+    <string name="needs_manager_99491">CVE-2026-99491 需要下列其中一種管理器：%1$s</string>
+    <string name="installed_manager_version">目前 %1$s 版本：%2$s</string>
+    <string name="install_matching_manager">請安裝/選擇對應版本的管理器 — 已中止</string>
+
+    <!-- 任務日誌 -->
+    <string name="log_root_start">=== 一鍵 Root 開始 === 漏洞=%1$s 管理器=%2$s</string>
+    <string name="root_done">Root 完成 — 已載入 SU 管理器</string>
+    <string name="root_failed_parked">Root 失敗，且啟動器保留了 zombie。請勿清理或再次執行。</string>
+    <string name="root_failed">Root 失敗</string>
+    <string name="run_failed_prefix">執行失敗：</string>
+    <string name="deploying_assets">正在部署資產到 %1$s ...</string>
+    <string name="deploy_complete">資產部署完成</string>
+    <string name="cleaning">正在清理...</string>
+    <string name="clean_failed_prefix">清理失敗：</string>
+    <string name="keepalive_failed_prefix">前景保活失敗：</string>
+    <string name="no_manager_to_open">找不到可開啟的 SU 管理器</string>
+    <string name="opened_manager">已自動開啟 SU 管理器：%1$s</string>
+    <string name="could_not_open_manager">無法自動開啟 SU 管理器：%1$s</string>
+    <string name="switched_99491">已切換到 CVE-2026-99491 — 支援 %1$s</string>
+    <string name="switched_98260">已切換到 CVE-2026-98260</string>
+
+    <!-- 清理對話框 -->
+    <string name="clean_confirm_message">移除 %1$s 內的暫存檔案。\n若仍有暫停的啟動器或漏洞程序，腳本會拒絕清理。切勿強制終止暫停的啟動器。要繼續嗎？</string>
+    <string name="clean_confirm_button">清理</string>
+
+    <!-- 日誌匯出與複製 -->
+    <string name="export_done">日誌已匯出到 /sdcard/rootmygalaxy.log</string>
+    <string name="export_failed_rc_prefix">日誌匯出失敗 rc=</string>
+    <string name="export_failed_prefix">日誌匯出失敗：</string>
+    <string name="log_empty">日誌是空的</string>
+    <string name="clipboard_unavailable">剪貼簿無法使用</string>
+    <string name="copied_lines">已複製 %1$d 行</string>
+</resources>

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Root My Galaxy</string>
+
+    <!-- Foreground job notification -->
+    <string name="job_channel_name">Root My Galaxy background job</string>
+    <string name="job_channel_description">Keeps Root My Galaxy running while a root or clean job runs</string>
+    <string name="job_notification_running">Background job running</string>
+
+    <!-- Main screen labels -->
+    <string name="label_root_status">Root status</string>
+    <string name="label_exploit">Exploit</string>
+    <string name="label_su_manager">SU manager</string>
+    <string name="action_root">One-Tap Root</string>
+    <string name="action_clean">Clean Up</string>
+    <string name="action_export_log">Export Log</string>
+    <string name="label_log">Log</string>
+    <string name="action_copy">Copy</string>
+    <string name="auto_manager">Auto-detect installed SU manager</string>
+    <string name="byline_prefix">"by "</string>
+
+    <!-- Kernel profile status -->
+    <string name="status_loading_profiles">Loading kernel profiles…</string>
+    <string name="status_kernel_profile_matched">Kernel profile matched</string>
+    <string name="status_kernel_not_supported">Kernel not supported</string>
+    <string name="status_kernel_profile_error">Kernel profile error</string>
+    <string name="profile_error_prefix">"Kernel profile error: "</string>
+    <string name="kernel_profile_prefix">"Kernel profile: "</string>
+    <string name="kernel_not_supported_inline">current kernel not supported</string>
+    <string name="unsupported_kernel_supported">Unsupported kernel. Supported: %1$s</string>
+    <string name="exploits_supported">Exploits: CVE-2026-98260, CVE-2026-99491 (%1$s)</string>
+    <string name="start_shizuku_hint">Start Shizuku first, then tap One-Tap Root</string>
+    <string name="bg_job_running">Background job still running: %1$s — controls locked</string>
+    <string name="job_kind_run">Rooting</string>
+    <string name="job_kind_clean">Cleaning up</string>
+    <string name="exploit_not_available">not available</string>
+    <string name="verified">verified</string>
+    <string name="unverified">unverified</string>
+    <string name="log_welcome">Root My Galaxy v%1$s — by %2$s</string>
+    <string name="loading_profiles_wait">Kernel profiles are still loading, please wait</string>
+
+    <!-- About dialog -->
+    <string name="about_title">About %1$s</string>
+    <string name="about_author">Author: %1$s</string>
+    <string name="about_repo">Repository: %1$s</string>
+    <string name="about_profile_heading">Kernel profile:\n</string>
+    <string name="about_managers">98260 managers: %1$s.\n99491 managers: same list.\n\nFor testing and research on devices you own.</string>
+    <string name="action_close">Close</string>
+
+    <!-- Shizuku and root status -->
+    <string name="shizuku_permission_result_prefix">Shizuku permission result=</string>
+    <string name="shizuku_not_running_start">Shizuku is not running — start Shizuku first</string>
+    <string name="shizuku_granted">Shizuku permission granted</string>
+    <string name="shizuku_requesting">Requesting Shizuku permission — continuing automatically after grant</string>
+    <string name="shizuku_status_check_failed_prefix">"Shizuku status check failed: "</string>
+    <string name="shizuku_unavailable">Unavailable</string>
+    <string name="shizuku_not_running">Not running</string>
+    <string name="shizuku_not_granted">Running · not granted</string>
+    <string name="shizuku_granted_status">Running · granted</string>
+    <string name="shizuku_not_running_adb">Shizuku is not running — start Shizuku and allow ADB access</string>
+    <string name="shizuku_check_failed_prefix">"Shizuku check failed: "</string>
+    <string name="root_checking">Checking…</string>
+    <string name="root_rooted">Rooted</string>
+    <string name="root_not_rooted">Not rooted</string>
+
+    <!-- One-tap root checks -->
+    <string name="job_already_running_wait">A job is already running, please wait</string>
+    <string name="job_already_running_retry">A job is already running, try again later</string>
+    <string name="aborted_invalid_profile">Aborted: invalid profile data</string>
+    <string name="kernel_mismatch_prefix">Kernel mismatch: current=</string>
+    <string name="aborted_suffix">" — aborted"</string>
+    <string name="no_profile_for_exploit">No CVE-2026-%1$s profile for this kernel — aborted</string>
+    <string name="unverified_profile_log">This profile is not device-tested: CVE-2026-%1$s</string>
+    <string name="unverified_profile_title">Unverified profile</string>
+    <string name="unverified_profile_message">The CVE-2026-%1$s profile has not been verified on a device. It may fail or panic the kernel. Continue?</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="cancelled_unverified">Cancelled unverified profile</string>
+    <string name="needs_manager_99491">CVE-2026-99491 needs one of: %1$s</string>
+    <string name="installed_manager_version">Installed %1$s version: %2$s</string>
+    <string name="install_matching_manager">Install/select a matching manager version — aborted</string>
+
+    <!-- Job logs -->
+    <string name="log_root_start">=== One-Tap Root started === exploit=%1$s manager=%2$s</string>
+    <string name="root_done">Root complete — SU manager loaded</string>
+    <string name="root_failed_parked">Root failed and a launcher kept a zombie. Do not clean or run again.</string>
+    <string name="root_failed">Root failed</string>
+    <string name="run_failed_prefix">"Run failed: "</string>
+    <string name="deploying_assets">Deploying assets to %1$s ...</string>
+    <string name="deploy_complete">Deployment complete</string>
+    <string name="cleaning">Cleaning up...</string>
+    <string name="clean_failed_prefix">"Clean failed: "</string>
+    <string name="keepalive_failed_prefix">"Foreground keep-alive failed: "</string>
+    <string name="no_manager_to_open">No SU manager to open</string>
+    <string name="opened_manager">Opened SU manager: %1$s</string>
+    <string name="could_not_open_manager">Could not open SU manager: %1$s</string>
+    <string name="switched_99491">Switched to CVE-2026-99491 — supports %1$s</string>
+    <string name="switched_98260">Switched to CVE-2026-98260</string>
+
+    <!-- Clean dialog -->
+    <string name="clean_confirm_message">Remove temporary files in %1$s.\nThe script refuses to clean while a parked launcher or exploit process is present. Never kill a parked launcher. Continue?</string>
+    <string name="clean_confirm_button">Clean</string>
+
+    <!-- Log export and copy -->
+    <string name="export_done">Log exported to /sdcard/rootmygalaxy.log</string>
+    <string name="export_failed_rc_prefix">Log export failed rc=</string>
+    <string name="export_failed_prefix">"Log export failed: "</string>
+    <string name="log_empty">Log is empty</string>
+    <string name="clipboard_unavailable">Clipboard unavailable</string>
+    <string name="copied_lines">Copied %1$d lines</string>
+</resources>

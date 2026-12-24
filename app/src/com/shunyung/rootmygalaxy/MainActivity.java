@@ -25,10 +25,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
-import android.os.ParcelFileDescriptor;
-import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -44,89 +41,35 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.shunyung.rootmygalaxy.s25.R;
+
 import java.io.BufferedReader;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
+import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import moe.shizuku.server.IRemoteProcess;
-import moe.shizuku.server.IShizukuService;
 import rikka.shizuku.Shizuku;
-import rikka.shizuku.ShizukuBinderWrapper;
 
 public class MainActivity extends Activity {
-    private static final String TAG = "RootMyGalaxy";
-    private static final String APP_NAME = "Root My Galaxy";
-    private static final String VERSION = "2.1.1";
     private static final String AUTHOR = "Shunyung Wang";
     private static final String REPO = "Root-My-Galaxy-S25";
-    private static final String WORK = "/data/local/tmp/cve98260";
-    private static final String PREFS = "rootmygalaxy";
-    private static final String PREF_LANG = "lang";
+    private static final String PREFS = Strings.PREFS;
     private static final String PREF_EXPLOIT = "exploit";
     private static final String PREF_MANAGER_98260 = "manager_98260";
     private static final String PREF_MANAGER_99491 = "manager_99491";
     private static final String PREF_MANAGER_98260_ORDER = "manager_98260_order";
-    private static final String[] BASE_ASSETS = {
-            "magicroot", "run.sh", "profile_env.sh", "clean.sh", "root_stage.sh",
-            "boot-info.txt"
-    };
+    private static final String RUN_RESULT = "result.env";
     private static final String[] EXPLOIT_MODES = {"98260", "99491"};
-    private static final String[] MANAGER_NAMES = {
-            "",
-            "OneSU Manager v1.0",
-            "KernelSU v3.3.2",
-            "KernelSU Next v3.4.2",
-    };
-    private static final String[] MANAGER_PKGS = {
-            "auto",
-            "one.su.kernelsu",
-            "me.weishu.kernelsu",
-            "com.rifsxd.ksunext",
-    };
-    // Variants for each row above (.pr builds, alias packages).
-    private static final String[][] MANAGER_VARIANTS = {
-            {"one.su.kernelsu", "one.su.kernelsu.pr"},
-            {"me.weishu.kernelsu", "me.weishu.kernelsu.pr"},
-            {"com.rifsxd.ksunext", "com.rifsxd.ksunext.pr"},
-    };
-    private static final String[] MANAGER_ALIASES = {
-            "one.su.kernelsu", "one.su.kernelsu.pr",
-            "me.weishu.kernelsu", "me.weishu.kernelsu.pr",
-            "com.rifsxd.ksunext", "com.rifsxd.ksunext.pr",
-    };
-    // CVE-2026-99491 offers the same managers as 98260, including OneSU Manager.
-    private static final String[] MANAGER_NAMES_99491 = {
-            "",
-            "OneSU Manager v1.0",
-            "KernelSU v3.3.2",
-            "KernelSU Next v3.4.2",
-    };
-    private static final String[] MANAGER_PKGS_99491 = {
-            "auto",
-            "one.su.kernelsu",
-            "me.weishu.kernelsu",
-            "com.rifsxd.ksunext",
-    };
-    private static final String[] FLAVORS_99491 = {
-            "auto", "onesu", "ksu332", "ksun",
-    };
+    // The SU manager catalog (flavors, packages, version rules) is generated
+    // into Managers.java from app/assets/profiles/managers.json.
     private static final int REQ_SHIZUKU = 1001;
-    private static final int MAX_UI_LINES = 600;
-    private static final ThreadLocal<SimpleDateFormat> TS = ThreadLocal.withInitial(
-            () -> new SimpleDateFormat("HH:mm:ss", Locale.US));
 
     // Palette — dark neutral.
     private static final int BG = 0xFF0D1014;
@@ -141,7 +84,6 @@ public class MainActivity extends Activity {
     private static final int ACCENT = 0xFF8BB8F8;
     private static final int BTN_TEXT = 0xFF0D1014;
     private static final int LOG_BG = 0xFF090B0F;
-    private static final int LOG_DIM = 0xFF7E8896;
     private static final int LOG_TEXT = 0xFFD8DEE7;
     private static final int LOG_HIGHLIGHT = 0xFF9CC3FF;
     private static final int LOG_SUCCESS = 0xFF6FD3A0;
@@ -149,14 +91,13 @@ public class MainActivity extends Activity {
 
     private String lang = "zh";
     private String runningKernel = "?";
-    private KernelProfiles profiles;
-    private String profilesError;
-    private KernelProfiles.Profile activeProfile;
+    private volatile KernelProfiles profiles;
+    private volatile String profilesError;
+    private volatile KernelProfiles.Profile activeProfile;
+    private boolean profileLoadDone;
     private ListView logList;
     private LogAdapter logAdapter;
     private final ArrayList<String> logLines = new ArrayList<>();
-    private final ArrayList<String> pendingLogs = new ArrayList<>();
-    private boolean logFlushPosted;
     private Button runButton;
     private Button cleanButton;
     private Button exportButton;
@@ -164,6 +105,7 @@ public class MainActivity extends Activity {
     private TextView subtitleView;
     private TextView bylineView;
     private TextView statusTitleView;
+    private View statusDot;
     private TextView kernelView;
     private TextView rootLabelView;
     private TextView rootStatusView;
@@ -182,7 +124,7 @@ public class MainActivity extends Activity {
     private boolean pendingOneClick;
     private final Shizuku.OnRequestPermissionResultListener permissionListener =
             (request, result) -> {
-                log(t("Shizuku 權限結果=", "Shizuku permission result=") + result);
+                log(s(R.string.shizuku_permission_result_prefix) + result);
                 if (result == PackageManager.PERMISSION_GRANTED) {
                     if (pendingOneClick) {
                         pendingOneClick = false;
@@ -194,22 +136,31 @@ public class MainActivity extends Activity {
                     refreshShizukuStatus();
                 }
             };
+    private final JobController.Listener jobListener = new JobController.Listener() {
+        @Override
+        public void onLogsChanged() {
+            syncLogsFromController();
+        }
+
+        @Override
+        public void onJobChanged() {
+            applyJobState();
+        }
+    };
 
     private boolean zh() {
         return !"en".equals(lang);
     }
 
-    private String t(String zhText, String enText) {
-        return zh() ? zhText : enText;
+    private String s(int resId, Object... args) {
+        return Strings.get(this, resId, args);
     }
 
     @Override
     @SuppressWarnings("deprecation")
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        lang = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_LANG, "en");
-        if (!"zh".equals(lang))
-            lang = "en";
+        lang = Strings.lang(this);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
 
@@ -238,7 +189,7 @@ public class MainActivity extends Activity {
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setPadding(dp(12), 0, dp(8), 0);
         TextView title = new TextView(this);
-        title.setText(APP_NAME);
+        title.setText(s(R.string.app_name));
         title.setTextColor(INK);
         title.setTextSize(22f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -281,21 +232,13 @@ public class MainActivity extends Activity {
         root.addView(statusCard, cardLp);
 
         runningKernel = System.getProperty("os.version", "?");
-        try {
-            profiles = KernelProfiles.load(getAssets());
-            profilesError = null;
-        } catch (KernelProfiles.ProfileException e) {
-            profiles = null;
-            profilesError = e.getMessage();
-        }
-        activeProfile = profiles == null ? null : profiles.selectByRelease(runningKernel);
 
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
-        View dot = new View(this);
-        dot.setBackground(circle(activeProfile != null ? SUCCESS : ERROR));
-        statusRow.addView(dot, new LinearLayout.LayoutParams(dp(8), dp(8)));
+        statusDot = new View(this);
+        statusDot.setBackground(circle(MUTED));
+        statusRow.addView(statusDot, new LinearLayout.LayoutParams(dp(8), dp(8)));
 
         statusTitleView = new TextView(this);
         statusTitleView.setTextSize(14f);
@@ -492,14 +435,10 @@ public class MainActivity extends Activity {
 
         runButton.setOnClickListener(v -> requestOneClick());
         cleanButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle(t("清理", "Clean Up"))
-                .setMessage(t("移除 " + WORK + " 內的暫存檔案。\n"
-                                + "若仍有暫停的啟動器或漏洞程序，腳本會拒絕清理。切勿強制終止暫停的啟動器。要繼續嗎？",
-                        "Remove temporary files in " + WORK + ".\n"
-                                + "The script refuses to clean while a parked launcher or "
-                                + "exploit process is present. Never kill a parked launcher. Continue?"))
-                .setPositiveButton(t("清理", "Clean"), (d, w) -> startClean())
-                .setNegativeButton(t("取消", "Cancel"), null)
+                .setTitle(s(R.string.action_clean))
+                .setMessage(s(R.string.clean_confirm_message, AssetDeployer.WORK))
+                .setPositiveButton(s(R.string.clean_confirm_button), (d, w) -> startClean())
+                .setNegativeButton(s(R.string.action_cancel), null)
                 .show());
         exportButton.setOnClickListener(v -> exportLogToSdcard());
 
@@ -508,7 +447,7 @@ public class MainActivity extends Activity {
         int startExploit = "99491".equals(savedExploit) ? 1 : 0;
         manager98260Pos = bootPrefs.getInt(PREF_MANAGER_98260, 0);
         if (bootPrefs.getInt(PREF_MANAGER_98260_ORDER, 0) < 2) {
-            // Older 98260 menu order: auto, KernelSU v3.3.2, KernelSU Next, OneSU.
+            // Older 98260 menu order (OneSU was row 3, not row 1).
             if (manager98260Pos == 1) manager98260Pos = 2;
             else if (manager98260Pos == 2) manager98260Pos = 3;
             else if (manager98260Pos == 3) manager98260Pos = 1;
@@ -517,10 +456,10 @@ public class MainActivity extends Activity {
                     .putInt(PREF_MANAGER_98260_ORDER, 2)
                     .apply();
         }
-        if (manager98260Pos < 0 || manager98260Pos >= MANAGER_PKGS.length)
+        if (manager98260Pos < 0 || manager98260Pos >= Managers.UI_PKGS.length)
             manager98260Pos = 0;
         manager99491Pos = bootPrefs.getInt(PREF_MANAGER_99491, 0);
-        if (manager99491Pos < 0 || manager99491Pos >= MANAGER_PKGS_99491.length)
+        if (manager99491Pos < 0 || manager99491Pos >= Managers.UI_PKGS.length)
             manager99491Pos = 0;
         exploitSpinner.setSelection(startExploit, false);
         managerSpinner.setSelection(startExploit == 1 ? manager99491Pos : manager98260Pos, false);
@@ -557,10 +496,10 @@ public class MainActivity extends Activity {
                 if (managerSpinner != null)
                     managerSpinner.setSelection("99491".equals(mode) ? manager99491Pos : manager98260Pos, false);
                 if ("99491".equals(mode))
-                    log(t("已切換到 CVE-2026-99491 — 支援 OneSU Manager、KernelSU v3.3.2、KernelSU Next v3.4.2",
-                            "Switched to CVE-2026-99491 — supports OneSU Manager, KernelSU v3.3.2, KernelSU Next v3.4.2"));
+                    log(s(R.string.switched_99491,
+                            zh() ? Managers.NAMES_ZH : Managers.NAMES_EN));
                 else
-                    log(t("已切換到 CVE-2026-98260", "Switched to CVE-2026-98260"));
+                    log(s(R.string.switched_98260));
                 applyLanguage();
             }
 
@@ -569,30 +508,64 @@ public class MainActivity extends Activity {
             }
         });
 
+        if (!JobController.isActive())
+            JobController.clearLines();
+        JobController.setListener(jobListener);
+        syncLogsFromController();
         applyLanguage();
-
-        log(APP_NAME + " v" + VERSION + " — " + t("作者 ", "by ") + AUTHOR);
-        if (profilesError != null)
-            log(t("核心設定檔錯誤：", "Kernel profile error: ") + profilesError);
-        log(t("核心設定檔：", "Kernel profile: ")
-                + (activeProfile != null
-                ? activeProfile.core.release + " (" + activeProfile.core.displayName + ")"
-                : t("目前核心不支援", "current kernel not supported")));
-        log(t("支援漏洞：CVE-2026-98260、CVE-2026-99491（OneSU Manager／KernelSU v3.3.2／KernelSU Next v3.4.2）",
-                "Exploits: CVE-2026-98260, CVE-2026-99491 (OneSU Manager / KernelSU v3.3.2 / KernelSU Next v3.4.2)"));
-        log(t("請先啟動 Shizuku，再按「一鍵 Root」",
-                "Start Shizuku first, then tap One-Tap Root"));
-        JobState active = JobState.current();
-        if (active != null)
-            log(t("背景任務仍在執行：", "Background job still running: ")
-                    + active.describe() + t(" — 控制項已鎖定", " — controls locked"));
         applyJobState();
-        autoRequestShizuku();
+        log(s(R.string.log_welcome, AppVersion.NAME, AUTHOR));
+        loadProfilesAsync();
+    }
+
+    /** Loads profiles off the UI thread, then fills in the status and log. */
+    private void loadProfilesAsync() {
+        new Thread(() -> {
+            KernelProfiles loaded = null;
+            String err = null;
+            KernelProfiles.Profile selected = null;
+            try {
+                loaded = KernelProfiles.load(getAssets());
+                selected = loaded.selectByRelease(runningKernel);
+            } catch (KernelProfiles.ProfileException e) {
+                err = e.getMessage();
+            } catch (Throwable e) {
+                err = String.valueOf(e);
+            }
+            final KernelProfiles loadedProfiles = loaded;
+            final String loadError = err;
+            final KernelProfiles.Profile selectedProfile = selected;
+            runOnUiThread(() -> {
+                if (isDestroyed())
+                    return;
+                profiles = loadedProfiles;
+                profilesError = loadError;
+                activeProfile = selectedProfile;
+                profileLoadDone = true;
+                if (profilesError != null)
+                    log(s(R.string.profile_error_prefix) + profilesError);
+                log(s(R.string.kernel_profile_prefix)
+                        + (activeProfile != null
+                        ? activeProfile.core.release + " (" + activeProfile.core.displayName + ")"
+                        : s(R.string.kernel_not_supported_inline)));
+                log(s(R.string.exploits_supported,
+                        zh() ? Managers.NAMES_ZH : Managers.NAMES_EN));
+                log(s(R.string.start_shizuku_hint));
+                JobController.Kind kind = JobController.currentKind();
+                if (kind != null)
+                    log(s(R.string.bg_job_running, s(kind == JobController.Kind.RUN
+                            ? R.string.job_kind_run : R.string.job_kind_clean)));
+                applyLanguage();
+                applyJobState();
+                autoRequestShizuku();
+            });
+        }, "rootmygalaxy-profile-load").start();
     }
 
     @Override
     protected void onDestroy() {
         Shizuku.removeRequestPermissionResultListener(permissionListener);
+        JobController.clearListener(jobListener);
         super.onDestroy();
     }
 
@@ -605,8 +578,7 @@ public class MainActivity extends Activity {
 
     private void toggleLanguage() {
         lang = zh() ? "en" : "zh";
-        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        prefs.edit().putString(PREF_LANG, lang).apply();
+        Strings.saveLang(this, lang);
         applyLanguage();
         refreshShizukuStatus();
         checkRootStatus();
@@ -614,47 +586,64 @@ public class MainActivity extends Activity {
 
     private void applyLanguage() {
         if (subtitleView != null)
-            subtitleView.setText("CVE-2026-98260 · CVE-2026-99491  /  v" + VERSION);
+            subtitleView.setText("CVE-2026-98260 · CVE-2026-99491  /  v" + AppVersion.NAME);
         if (bylineView != null)
-            bylineView.setText(t("作者：", "by ") + AUTHOR);
+            bylineView.setText(s(R.string.byline_prefix) + AUTHOR);
         if (langButton != null)
             langButton.setText(zh() ? "EN" : "繁中");
         if (statusTitleView != null) {
-            statusTitleView.setText(profilesError != null
-                    ? t("核心設定檔錯誤", "Kernel profile error")
-                    : activeProfile != null
-                    ? t("核心剖面相符", "Kernel profile matched")
-                    : t("核心不支援", "Kernel not supported"));
-            statusTitleView.setTextColor(activeProfile != null ? SUCCESS : ERROR);
+            if (!profileLoadDone) {
+                statusTitleView.setText(s(R.string.status_loading_profiles));
+                statusTitleView.setTextColor(MUTED);
+            } else if (profilesError != null) {
+                statusTitleView.setText(s(R.string.status_kernel_profile_error));
+                statusTitleView.setTextColor(ERROR);
+            } else if (activeProfile != null) {
+                statusTitleView.setText(s(R.string.status_kernel_profile_matched));
+                statusTitleView.setTextColor(SUCCESS);
+            } else {
+                statusTitleView.setText(s(R.string.status_kernel_not_supported));
+                statusTitleView.setTextColor(ERROR);
+            }
         }
-        if (kernelView != null)
-            kernelView.setText(runningKernel + "\n"
-                    + (profilesError != null
-                    ? t("設定檔無效：", "Invalid profiles: ") + profilesError
-                    : activeProfile != null
-                    ? activeProfile.core.displayName + "\n" + verifiedSummary()
-                    : t("本工具只支援 ", "This tool only supports ")
-                            + (profiles != null ? profiles.supportedReleasesText() : "?")));
+        if (statusDot != null) {
+            int dotColor = !profileLoadDone ? MUTED
+                    : (profilesError == null && activeProfile != null) ? SUCCESS : ERROR;
+            statusDot.setBackground(circle(dotColor));
+        }
+        if (kernelView != null) {
+            String detail;
+            if (!profileLoadDone)
+                detail = s(R.string.status_loading_profiles);
+            else if (profilesError != null)
+                detail = s(R.string.profile_error_prefix) + profilesError;
+            else if (activeProfile != null)
+                detail = activeProfile.core.displayName + "\n" + verifiedSummary();
+            else
+                detail = s(R.string.unsupported_kernel_supported)
+                        + (profiles != null ? profiles.supportedReleasesText() : "?");
+            kernelView.setText(runningKernel + "\n" + detail);
+        }
         if (rootLabelView != null)
-            rootLabelView.setText(t("Root 狀態", "Root status"));
+            rootLabelView.setText(s(R.string.label_root_status));
         if (exploitLabelView != null)
-            exploitLabelView.setText(t("漏洞", "Exploit"));
+            exploitLabelView.setText(s(R.string.label_exploit));
         if (managerLabelView != null)
-            managerLabelView.setText(t("SU 管理器", "SU manager"));
+            managerLabelView.setText(s(R.string.label_su_manager));
         if (exploitAdapter != null)
             exploitAdapter.notifyDataSetChanged();
         if (managerAdapter != null)
             managerAdapter.notifyDataSetChanged();
         if (runButton != null)
-            runButton.setText(t("一鍵 Root", "One-Tap Root"));
+            runButton.setText(s(R.string.action_root));
         if (cleanButton != null)
-            cleanButton.setText(t("清理", "Clean Up"));
+            cleanButton.setText(s(R.string.action_clean));
         if (exportButton != null)
-            exportButton.setText(t("匯出日誌", "Export Log"));
+            exportButton.setText(s(R.string.action_export_log));
         if (logTitleView != null)
-            logTitleView.setText(t("執行日誌", "Log"));
+            logTitleView.setText(s(R.string.label_log));
         if (copyView != null)
-            copyView.setText(t("複製", "Copy"));
+            copyView.setText(s(R.string.action_copy));
     }
 
     private boolean is99491() {
@@ -669,27 +658,17 @@ public class MainActivity extends Activity {
     }
 
     private int managerCount() {
-        return is99491() ? MANAGER_PKGS_99491.length : MANAGER_PKGS.length;
+        return Managers.UI_PKGS.length;
     }
 
     private String managerLabel(int position) {
-        if (is99491()) {
-            if (position < 0 || position >= MANAGER_PKGS_99491.length)
-                position = 0;
-            if (position == 0)
-                return t("自動偵測已安裝的 SU 管理器",
-                        "Auto-detect installed SU manager");
-            String extra = "";
-            if (position == 2)
-                extra = zh() ? "（官方版）" : " (official)";
-            return MANAGER_NAMES_99491[position] + "  ·  " + MANAGER_PKGS_99491[position] + extra;
-        }
-        if (position <= 0 || position >= MANAGER_PKGS.length)
-            return t("自動偵測已安裝的 SU 管理器", "Auto-detect installed SU manager");
+        if (position <= 0 || position >= Managers.UI_PKGS.length)
+            return s(R.string.auto_manager);
+        String note = zh() ? Managers.UI_NOTE_ZH[position] : Managers.UI_NOTE_EN[position];
         String extra = "";
-        if (position == 2)
-            extra = zh() ? "（官方版）" : " (official)";
-        return MANAGER_NAMES[position] + "  ·  " + MANAGER_PKGS[position] + extra;
+        if (!note.isEmpty())
+            extra = zh() ? "（" + note + "）" : " (" + note + ")";
+        return Managers.UI_NAMES[position] + "  ·  " + Managers.UI_PKGS[position] + extra;
     }
 
     private String exploitLabel(int position) {
@@ -704,8 +683,8 @@ public class MainActivity extends Activity {
     private String exploitStatusText(String exploit) {
         KernelProfiles.ExploitProfile ep = activeProfile.exploit(exploit);
         if (ep == null)
-            return t("未提供", "not available");
-        return ep.verified ? t("已驗證", "verified") : t("未驗證", "unverified");
+            return s(R.string.exploit_not_available);
+        return ep.verified ? s(R.string.verified) : s(R.string.unverified);
     }
 
     private String verifiedSummary() {
@@ -715,35 +694,30 @@ public class MainActivity extends Activity {
 
     private String profileInfoText() {
         if (profilesError != null)
-            return t("設定檔錯誤：", "Profile error: ") + profilesError;
+            return s(R.string.profile_error_prefix) + profilesError;
         if (activeProfile != null)
             return activeProfile.core.release + "\n"
                     + activeProfile.core.displayName + "\n" + verifiedSummary();
         if (profiles != null)
-            return t("目前核心不支援。支援：", "Unsupported kernel. Supported: ")
+            return s(R.string.unsupported_kernel_supported)
                     + profiles.supportedReleasesText();
         return "?";
     }
 
     private void showAbout() {
+        String appName = s(R.string.app_name);
         new AlertDialog.Builder(this)
-                .setTitle(t("關於 ", "About ") + APP_NAME)
-                .setMessage(APP_NAME + " v" + VERSION + "\n"
-                        + t("作者：", "Author: ") + AUTHOR + "\n"
-                        + t("倉庫：", "Repository: ") + REPO + "\n\n"
-                        + t("核心設定檔：\n", "Kernel profile:\n")
+                .setTitle(s(R.string.about_title, appName))
+                .setMessage(appName + " v" + AppVersion.NAME + "\n"
+                        + s(R.string.about_author, AUTHOR) + "\n"
+                        + s(R.string.about_repo, REPO) + "\n\n"
+                        + s(R.string.about_profile_heading)
                         + profileInfoText() + "\n\n"
                         + "CVE-2026-98260 — Linux kernel POSIX CPU timer use-after-free.\n"
                         + "CVE-2026-99491 — Wacom HID use-after-free.\n\n"
-                        + t("98260 管理器：OneSU Manager v1.0、KernelSU v3.3.2、"
-                                + "KernelSU Next v3.4.2。\n"
-                                + "99491 管理器：同上。\n\n"
-                                + "僅供在自己的裝置上測試與研究。",
-                        "98260 managers: OneSU Manager v1.0, KernelSU v3.3.2, "
-                                + "KernelSU Next v3.4.2.\n"
-                                + "99491 managers: same list.\n\n"
-                                + "For testing and research on devices you own."))
-                .setPositiveButton(t("關閉", "Close"), null)
+                        + s(R.string.about_managers,
+                                zh() ? Managers.NAMES_ZH : Managers.NAMES_EN))
+                .setPositiveButton(s(R.string.action_close), null)
                 .show();
     }
 
@@ -883,17 +857,18 @@ public class MainActivity extends Activity {
     // ---------- State / workflow ----------
 
     private void applyJobState() {
-        setControlsEnabled(JobState.current() == null);
+        setControlsEnabled(!JobController.isActive());
     }
 
     private void setControlsEnabled(boolean enabled) {
+        boolean on = enabled && profileLoadDone;
         if (runButton != null) {
-            runButton.setEnabled(enabled);
-            runButton.setAlpha(enabled ? 1f : 0.55f);
+            runButton.setEnabled(on);
+            runButton.setAlpha(on ? 1f : 0.55f);
         }
         if (cleanButton != null) {
-            cleanButton.setEnabled(enabled);
-            cleanButton.setAlpha(enabled ? 1f : 0.45f);
+            cleanButton.setEnabled(on);
+            cleanButton.setAlpha(on ? 1f : 0.45f);
         }
         if (exportButton != null) {
             // Export stays usable while a job is running so a stuck run can
@@ -902,12 +877,12 @@ public class MainActivity extends Activity {
             exportButton.setAlpha(1f);
         }
         if (exploitSpinner != null) {
-            exploitSpinner.setEnabled(enabled);
-            exploitSpinner.setAlpha(enabled ? 1f : 0.5f);
+            exploitSpinner.setEnabled(on);
+            exploitSpinner.setAlpha(on ? 1f : 0.5f);
         }
         if (managerSpinner != null) {
-            managerSpinner.setEnabled(enabled);
-            managerSpinner.setAlpha(enabled ? 1f : 0.5f);
+            managerSpinner.setEnabled(on);
+            managerSpinner.setAlpha(on ? 1f : 0.5f);
         }
         if (langButton != null)
             langButton.setAlpha(1f);
@@ -916,24 +891,22 @@ public class MainActivity extends Activity {
     private void autoRequestShizuku() {
         try {
             if (!Shizuku.pingBinder()) {
-                log(t("Shizuku 尚未執行 — 請先啟動 Shizuku",
-                        "Shizuku is not running — start Shizuku first"));
+                log(s(R.string.shizuku_not_running_start));
                 refreshShizukuStatus();
                 checkRootStatus();
             } else if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
-                log(t("Shizuku 權限已授予", "Shizuku permission granted"));
+                log(s(R.string.shizuku_granted));
                 refreshShizukuStatus();
                 checkRootStatus();
             } else {
-                log(t("正在請求 Shizuku 權限 — 授權後會自動繼續",
-                        "Requesting Shizuku permission — continuing automatically after grant"));
+                log(s(R.string.shizuku_requesting));
                 refreshShizukuStatus();
                 checkRootStatus();
                 Shizuku.requestPermission(REQ_SHIZUKU);
             }
         } catch (Throwable e) {
-            log(t("Shizuku 狀態檢查失敗：", "Shizuku status check failed: ") + e);
-            postShizukuStatus(t("無法偵測", "Unavailable"), ERROR);
+            log(s(R.string.shizuku_status_check_failed_prefix) + e);
+            postShizukuStatus(s(R.string.shizuku_unavailable), ERROR);
             checkRootStatus();
         }
     }
@@ -948,15 +921,15 @@ public class MainActivity extends Activity {
             granted = ready
                     && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
         } catch (Throwable e) {
-            postShizukuStatus(t("無法偵測", "Unavailable"), ERROR);
+            postShizukuStatus(s(R.string.shizuku_unavailable), ERROR);
             return;
         }
         if (!ready)
-            postShizukuStatus(t("未執行", "Not running"), ERROR);
+            postShizukuStatus(s(R.string.shizuku_not_running), ERROR);
         else if (!granted)
-            postShizukuStatus(t("執行中 · 未授權", "Running · not granted"), WARN);
+            postShizukuStatus(s(R.string.shizuku_not_granted), WARN);
         else
-            postShizukuStatus(t("執行中 · 已授權", "Running · granted"), SUCCESS);
+            postShizukuStatus(s(R.string.shizuku_granted_status), SUCCESS);
     }
 
     private void postShizukuStatus(final String text, final int color) {
@@ -974,7 +947,7 @@ public class MainActivity extends Activity {
         refreshShizukuStatus();
         if (!rootCheckInFlight.compareAndSet(false, true))
             return;
-        postRootStatus(t("偵測中…", "Checking…"), MUTED, "");
+        postRootStatus(s(R.string.root_checking), MUTED, "");
         new Thread(() -> {
             boolean rooted = false;
             String detail = "";
@@ -987,12 +960,11 @@ public class MainActivity extends Activity {
                     shizukuShell = false;
                 }
                 String out = shizukuShell
-                        ? shellCommand(
+                        ? ShizukuShell.shell(
                                 "if command -v su >/dev/null 2>&1; then "
                                         + "if command -v timeout >/dev/null 2>&1; then "
                                         + "timeout 3 su -c id </dev/null 2>&1; "
-                                        + "else su -c id </dev/null 2>&1; fi; fi",
-                                true, true)
+                                        + "else su -c id </dev/null 2>&1; fi; fi")
                         : localRootProbe();
                 if (out != null && (out.contains("uid=0(") || out.contains("uid=0 "))) {
                     rooted = true;
@@ -1009,9 +981,9 @@ public class MainActivity extends Activity {
                 if (isDestroyed() || rootStatusView == null)
                     return;
                 if (isRooted)
-                    postRootStatus(t("已 Root", "Rooted"), SUCCESS, rootDetail);
+                    postRootStatus(s(R.string.root_rooted), SUCCESS, rootDetail);
                 else
-                    postRootStatus(t("未 Root", "Not rooted"), ERROR, "");
+                    postRootStatus(s(R.string.root_not_rooted), ERROR, "");
             });
         }, "rootmygalaxy-root-check").start();
     }
@@ -1067,44 +1039,42 @@ public class MainActivity extends Activity {
     }
 
     private void requestOneClick() {
-        if (JobState.current() != null) {
-            log(t("已有任務正在執行，請稍候", "A job is already running, please wait"));
+        if (!profileLoadDone) {
+            log(s(R.string.loading_profiles_wait));
+            return;
+        }
+        if (JobController.isActive()) {
+            log(s(R.string.job_already_running_wait));
             return;
         }
         if (activeProfile == null) {
             if (profilesError != null) {
-                log(t("核心設定檔錯誤：", "Kernel profile error: ") + profilesError);
-                log(t("已中止：設定檔無效", "Aborted: invalid profile data"));
+                log(s(R.string.profile_error_prefix) + profilesError);
+                log(s(R.string.aborted_invalid_profile));
             } else {
                 String running = System.getProperty("os.version", "?");
-                log(t("核心版本不符：目前=", "Kernel mismatch: current=") + running);
-                log(t("本工具只支援 ", "This tool only supports ")
+                log(s(R.string.kernel_mismatch_prefix) + running);
+                log(s(R.string.unsupported_kernel_supported)
                         + (profiles != null ? profiles.supportedReleasesText() : "?")
-                        + t(" — 已中止", " — aborted"));
+                        + s(R.string.aborted_suffix));
             }
             return;
         }
         final String mode = selectedExploit();
         KernelProfiles.ExploitProfile ep = activeProfile.exploit(mode);
         if (ep == null) {
-            log(t("目前核心沒有 CVE-2026-", "No CVE-2026-") + mode
-                    + t(" 的設定檔 — 已中止", " profile for this kernel — aborted"));
+            log(s(R.string.no_profile_for_exploit, mode));
             return;
         }
         if (!ep.verified) {
-            log(t("此設定檔尚未實機驗證：CVE-2026-",
-                    "This profile is not device-tested: CVE-2026-") + mode);
+            log(s(R.string.unverified_profile_log, mode));
             new AlertDialog.Builder(this)
-                    .setTitle(t("未驗證的設定檔", "Unverified profile"))
-                    .setMessage(t("CVE-2026-" + mode + " 的設定檔尚未在實機驗證，"
-                                    + "可能失敗或造成核心 panic。仍要繼續嗎？",
-                            "The CVE-2026-" + mode + " profile has not been verified on "
-                                    + "a device. It may fail or panic the kernel. Continue?"))
-                    .setPositiveButton(t("繼續", "Continue"),
+                    .setTitle(s(R.string.unverified_profile_title))
+                    .setMessage(s(R.string.unverified_profile_message, mode))
+                    .setPositiveButton(s(R.string.action_continue),
                             (d, w) -> requestOneClickAfterProfileCheck())
-                    .setNegativeButton(t("取消", "Cancel"),
-                            (d, w) -> log(t("已取消未驗證設定檔",
-                                    "Cancelled unverified profile")))
+                    .setNegativeButton(s(R.string.action_cancel),
+                            (d, w) -> log(s(R.string.cancelled_unverified)))
                     .show();
             return;
         }
@@ -1115,173 +1085,136 @@ public class MainActivity extends Activity {
         if (is99491()) {
             String mgr = resolve99491Manager();
             if (mgr == null) {
-                log(t("CVE-2026-99491 需要下列其中一種管理器：OneSU Manager v1.0、KernelSU v3.3.2、KernelSU-Next v3.4.2",
-                        "CVE-2026-99491 needs one of: OneSU Manager v1.0, KernelSU v3.3.2, KernelSU-Next v3.4.2"));
-                for (String p : new String[]{"one.su.kernelsu", "me.weishu.kernelsu", "com.rifsxd.ksunext"}) {
+                log(s(R.string.needs_manager_99491,
+                        zh() ? Managers.NAMES_ZH : Managers.NAMES_EN));
+                for (String p : Managers.PKGS) {
                     String v = managerVersion(p);
                     if (v != null)
-                        log(t("目前 " + p + " 版本：", "Installed " + p + " version: ") + v);
+                        log(s(R.string.installed_manager_version, p, v));
                 }
-                log(t("請安裝/選擇對應版本的管理器 — 已中止",
-                        "Install/select a matching manager version — aborted"));
+                log(s(R.string.install_matching_manager));
                 return;
             }
         }
         try {
             if (!Shizuku.pingBinder()) {
-                log(t("Shizuku 尚未執行 — 請啟動 Shizuku 並允許 ADB 存取",
-                        "Shizuku is not running — start Shizuku and allow ADB access"));
+                log(s(R.string.shizuku_not_running_adb));
                 return;
             }
             if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
                 startOneClickThread();
             } else {
                 pendingOneClick = true;
-                log(t("正在請求 Shizuku 權限 — 授權後會自動繼續",
-                        "Requesting Shizuku permission — continuing automatically after grant"));
+                log(s(R.string.shizuku_requesting));
                 Shizuku.requestPermission(REQ_SHIZUKU);
             }
         } catch (Throwable e) {
-            log(t("Shizuku 檢查失敗：", "Shizuku check failed: ") + e);
+            log(s(R.string.shizuku_check_failed_prefix) + e);
         }
     }
 
     private String selectedManagerPkg() {
         int pos = managerSpinner != null ? managerSpinner.getSelectedItemPosition() : 0;
-        if (is99491()) {
-            if (pos < 0 || pos >= MANAGER_PKGS_99491.length)
-                pos = 0;
-            return MANAGER_PKGS_99491[pos];
-        }
-        if (pos < 0 || pos >= MANAGER_PKGS.length)
-            return "auto";
-        return MANAGER_PKGS[pos];
+        if (pos < 0 || pos >= Managers.UI_PKGS.length)
+            return Managers.AUTO;
+        return Managers.UI_PKGS[pos];
     }
 
     private String selectedFlavor99491() {
         int pos = managerSpinner != null ? managerSpinner.getSelectedItemPosition() : 0;
-        if (pos < 0 || pos >= FLAVORS_99491.length)
+        if (pos < 0 || pos >= Managers.UI_FLAVORS.length)
             pos = 0;
-        return FLAVORS_99491[pos];
-    }
-
-    /** Flavor with a published Root My Galaxy paired ksud, or "" if unknown. */
-    private String selectedFlavor() {
-        if (is99491())
-            return "";
-        String requested = selectedManagerPkg();
-        String pkg = resolveManagerPkg(requested);
-        if (pkg == null || pkg.isEmpty())
-            pkg = requested;
-        if (pkg == null)
-            return "";
-        switch (pkg) {
-            case "one.su.kernelsu":
-            case "one.su.kernelsu.pr":
-                return "onesu";
-            case "me.weishu.kernelsu":
-            case "me.weishu.kernelsu.pr":
-                return "ksu332";
-            case "com.rifsxd.ksunext":
-            case "com.rifsxd.ksunext.pr":
-                return "ksun";
-            default:
-                return "";
-        }
+        return Managers.UI_FLAVORS[pos];
     }
 
     private void startOneClickThread() {
-        final JobState js = JobState.tryStart(JobState.Kind.RUN);
-        if (js == null) {
-            log(t("已有任務正在執行，請稍後再試", "A job is already running, try again later"));
-            return;
-        }
         final String mode = selectedExploit();
         String resolved = "99491".equals(mode) ? resolve99491Manager() : selectedManagerPkg();
         final String mgrPkg = resolved != null ? resolved : selectedManagerPkg();
-        startJobKeepAlive();
-        setControlsEnabled(false);
-        new Thread(() -> {
-            boolean done = false, failed = false, parked = false;
-            String usedManager = null;
-            try {
-                log(t("=== 一鍵 Root 開始 === 漏洞=", "=== One-Tap Root started === exploit=")
-                        + mode + t(" 管理器=", " manager=") + mgrPkg);
-                deployAll();
-                String so = magicSoPath();
-                String soCheck = shell("test -r " + shellQuote(so)
-                        + " && echo OK || echo MISSING");
-                if (!soCheck.contains("OK")) {
-                    String fb = WORK + "/libmagicroot.so";
-                    if (shell("test -r " + shellQuote(fb)
-                            + " && echo OK || echo MISSING").contains("OK"))
-                        so = fb;
-                    else
-                        throw new IllegalStateException("Missing native library " + so);
-                }
-                StringBuilder env = new StringBuilder();
-                env.append("CVE_MANAGER_PKG=").append(shellQuote(mgrPkg))
-                        .append(" CVE_EXPLOIT_MODE=").append(shellQuote(mode));
-                if (activeProfile != null && profiles != null) {
-                    env.append(" CVE_PROFILE_ENV=")
-                            .append(shellQuote(WORK + "/" + profiles.envAssetPath(activeProfile)));
-                }
-                if ("99491".equals(mode)) {
-                    env.append(" CVE_KSU_MANAGER=").append(shellQuote(mgrPkg));
-                    env.append(" CVE99491_MANAGER=").append(shellQuote(mgrPkg));
-                    env.append(" CVE99491_FLAVOR=").append(shellQuote(selectedFlavor99491()));
-                    Integer appid = managerAppId(mgrPkg);
-                    if (appid != null)
-                        env.append(" CVE_KSU_MANAGER_APPID=").append(appid);
-                    String lib = managerKsudLib(mgrPkg);
-                    if (lib != null && !lib.isEmpty())
-                        env.append(" CVE_KSU_MANAGER_LIB=").append(shellQuote(lib));
-                }
-                String cmd = "cd " + shellQuote(WORK) + " || exit 9; "
-                        + env + " sh run.sh " + shellQuote(so) + " 2>&1";
-                Process p = shellProcess(cmd);
-                try (BufferedReader r = new BufferedReader(
-                        new InputStreamReader(p.getInputStream(), "UTF-8"))) {
-                    String line;
-                    while ((line = r.readLine()) != null) {
-                        if (line.equals("DONE")) done = true;
-                        if (line.equals("PARKED=1")) parked = true;
-                        if (line.startsWith("FAIL=")) failed = true;
-                        if (line.startsWith("manager="))
-                            usedManager = line.substring("manager=".length()).trim();
-                        appendRunLine(line);
-                    }
-                }
-                int rc = p.waitFor();
-                if (done && rc == 0 && !failed) {
-                    log(parked
-                            ? t("Root 完成，但啟動器保留了 zombie（PARKED=1）。請勿清理或再次執行。",
-                                    "Root done, but a launcher kept a zombie (PARKED=1). Do not clean or run again.")
-                            : t("Root 完成 — 已載入 SU 管理器", "Root complete — SU manager loaded"));
+        final KernelProfiles profilesNow = profiles;
+        final KernelProfiles.Profile profileNow = activeProfile;
+        final String flavor99491 = "99491".equals(mode) ? selectedFlavor99491() : "";
+        boolean started = JobController.start(this, JobController.Kind.RUN,
+                "rootmygalaxy-oneclick", () -> {
                     try {
-                        String id = shell("su -c id 2>&1").trim();
-                        if (!id.isEmpty()) log("su -c id: " + id);
-                    } catch (Throwable ignored) {
+                        log(s(R.string.log_root_start, mode, mgrPkg));
+                        AssetDeployer.deploy(this, profilesNow, profileNow, mode);
+                        String so = AssetDeployer.magicSoPath(this);
+                        if (!shellReadable(so)) {
+                            String fb = AssetDeployer.WORK + "/libmagicroot.so";
+                            if (shellReadable(fb))
+                                so = fb;
+                            else
+                                throw new IllegalStateException("Missing native library " + so);
+                        }
+                        StringBuilder env = new StringBuilder();
+                        env.append("CVE_MANAGER_PKG=").append(ShizukuShell.shellQuote(mgrPkg))
+                                .append(" CVE_EXPLOIT_MODE=").append(ShizukuShell.shellQuote(mode));
+                        if (profileNow != null && profilesNow != null) {
+                            env.append(" CVE_PROFILE_ENV=")
+                                    .append(ShizukuShell.shellQuote(AssetDeployer.WORK + "/"
+                                            + profilesNow.envAssetPath(profileNow)));
+                        }
+                        if ("99491".equals(mode)) {
+                            env.append(" CVE_KSU_MANAGER=").append(ShizukuShell.shellQuote(mgrPkg));
+                            env.append(" CVE99491_MANAGER=").append(ShizukuShell.shellQuote(mgrPkg));
+                            env.append(" CVE99491_FLAVOR=").append(ShizukuShell.shellQuote(flavor99491));
+                            Integer appid = managerAppId(mgrPkg);
+                            if (appid != null)
+                                env.append(" CVE_KSU_MANAGER_APPID=").append(appid);
+                            String lib = managerKsudLib(mgrPkg);
+                            if (lib != null && !lib.isEmpty())
+                                env.append(" CVE_KSU_MANAGER_LIB=")
+                                        .append(ShizukuShell.shellQuote(lib));
+                        }
+                        String resultPath = AssetDeployer.WORK + "/" + RUN_RESULT;
+                        String cmd = "rm -f " + ShizukuShell.shellQuote(resultPath)
+                                + "; cd " + ShizukuShell.shellQuote(AssetDeployer.WORK)
+                                + " || exit 9; " + env + " sh run.sh "
+                                + ShizukuShell.shellQuote(so) + " 2>&1";
+                        Process p = ShizukuShell.shellProcess(cmd);
+                        try (BufferedReader r = new BufferedReader(
+                                new InputStreamReader(p.getInputStream(), "UTF-8"))) {
+                            String line;
+                            while ((line = r.readLine()) != null)
+                                JobController.appendRunLine(line);
+                        }
+                        int rc = p.waitFor();
+                        String resultText = "";
+                        try {
+                            resultText = ShizukuShell.shell("cat " + ShizukuShell.shellQuote(
+                                    resultPath) + " 2>/dev/null");
+                        } catch (Throwable ignored) {
+                        }
+                        String result = resultField(resultText, "result");
+                        String usedManager = resultField(resultText, "manager");
+                        if ("done".equals(result) && rc == 0) {
+                            log(s(R.string.root_done));
+                            try {
+                                String id = ShizukuShell.shell("su -c id 2>&1").trim();
+                                if (!id.isEmpty()) log("su -c id: " + id);
+                            } catch (Throwable ignored) {
+                            }
+                            String target = usedManager.isEmpty() ? mgrPkg : usedManager;
+                            launchManager(target);
+                        } else if ("parked".equals(result)) {
+                            log(s(R.string.root_failed_parked));
+                        } else {
+                            log(s(R.string.root_failed) + " rc=" + rc);
+                        }
+                    } catch (Throwable e) {
+                        // Log before exporting so the exported log includes the error.
+                        log(s(R.string.run_failed_prefix) + e);
+                    } finally {
+                        exportLogToSdcard();
+                        runOnUiThread(this::checkRootStatus);
                     }
-                    String target = (usedManager != null && !usedManager.isEmpty())
-                            ? usedManager : mgrPkg;
-                    launchManager(target);
-                } else if (parked) {
-                    log(t("Root 失敗，且啟動器保留了 zombie（PARKED=1）。請勿清理或再次執行。",
-                            "Root failed and a launcher kept a zombie (PARKED=1). Do not clean or run again."));
-                } else {
-                    log(t("Root 失敗", "Root failed")
-                            + (failed ? t("（run.sh 回報 FAIL）", " (run.sh reported FAIL)")
-                            : " rc=" + rc));
-                }
-            } catch (Throwable e) {
-                log(t("執行失敗：", "Run failed: ") + e);
-            } finally {
-                exportLogToSdcard();
-                endJob(js);
-                checkRootStatus();
-            }
-        }, "rootmygalaxy-oneclick").start();
+                });
+        if (!started) {
+            log(s(R.string.job_already_running_retry));
+            return;
+        }
+        runOnUiThread(this::applyJobState);
     }
 
     private boolean managerInstalled(String pkg) {
@@ -1304,43 +1237,19 @@ public class MainActivity extends Activity {
 
     private boolean isFlavorPkg(String pkg, String flavor) {
         try {
+            if (!Managers.isPackageOfFlavor(flavor, pkg))
+                return false;
             PackageInfo pi = getPackageManager().getPackageInfo(pkg, 0);
             String vn = pi.versionName == null ? "" : pi.versionName;
             String mv = vn.replaceFirst("^[vV]", "");
-            long vc = pi.getLongVersionCode();
-            switch (flavor) {
-                case "onesu":
-                    return ("one.su.kernelsu".equals(pkg)
-                            || "one.su.kernelsu.pr".equals(pkg))
-                            && (mv.equals("32778-6") || vc == 32778L);
-                case "ksu332":
-                    return mv.equals("3.3.2");
-                case "ksun":
-                    return mv.equals("3.4.2");
-                default:
-                    return false;
-            }
+            return Managers.versionMatches(flavor, mv, pi.getLongVersionCode());
         } catch (Throwable e) {
             return false;
         }
     }
 
     private String installedPkgForFlavor(String flavor) {
-        String[] pkgs;
-        switch (flavor) {
-            case "onesu":
-                pkgs = new String[]{"one.su.kernelsu", "one.su.kernelsu.pr"};
-                break;
-            case "ksu332":
-                pkgs = new String[]{"me.weishu.kernelsu", "me.weishu.kernelsu.pr"};
-                break;
-            case "ksun":
-                pkgs = new String[]{"com.rifsxd.ksunext", "com.rifsxd.ksunext.pr"};
-                break;
-            default:
-                return null;
-        }
-        for (String pkg : pkgs) {
+        for (String pkg : Managers.packagesOf(flavor)) {
             if (managerInstalled(pkg) && isFlavorPkg(pkg, flavor))
                 return pkg;
         }
@@ -1350,9 +1259,9 @@ public class MainActivity extends Activity {
     /** Installed manager package for the selected 99491 row/auto, or null. */
     private String resolve99491Manager() {
         String flavor = selectedFlavor99491();
-        if (!"auto".equals(flavor))
+        if (!Managers.AUTO.equals(flavor))
             return installedPkgForFlavor(flavor);
-        for (String f : new String[]{"onesu", "ksu332", "ksun"}) {
+        for (String f : Managers.FLAVORS) {
             String pkg = installedPkgForFlavor(f);
             if (pkg != null)
                 return pkg;
@@ -1392,22 +1301,20 @@ public class MainActivity extends Activity {
     }
 
     private String resolveManagerPkg(String requested) {
-        if (requested != null && !requested.isEmpty() && !"auto".equals(requested)) {
+        if (requested != null && !requested.isEmpty() && !Managers.AUTO.equals(requested)) {
             if (managerInstalled(requested))
                 return requested;
             // The selected package may be a .pr build or use an old/alias name.
-            for (String[] variants : MANAGER_VARIANTS) {
-                if (!variants[0].equals(requested))
-                    continue;
-                for (String p : variants) {
+            String flavor = Managers.flavorOfPackage(requested);
+            if (flavor != null) {
+                for (String p : Managers.packagesOf(flavor)) {
                     if (managerInstalled(p))
                         return p;
                 }
-                break;
             }
             return requested;
         }
-        for (String p : MANAGER_ALIASES) {
+        for (String p : Managers.ALIASES) {
             if (managerInstalled(p))
                 return p;
         }
@@ -1417,7 +1324,7 @@ public class MainActivity extends Activity {
     private void launchManager(String requestedPkg) {
         final String pkg = resolveManagerPkg(requestedPkg);
         if (pkg == null || pkg.isEmpty()) {
-            log(t("找不到可開啟的 SU 管理器", "No SU manager to open"));
+            log(s(R.string.no_manager_to_open));
             return;
         }
         new Handler(Looper.getMainLooper()).postDelayed(() -> {
@@ -1428,7 +1335,7 @@ public class MainActivity extends Activity {
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                             | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
                     startActivity(intent);
-                    log(t("已自動開啟 SU 管理器：", "Opened SU manager: ") + pkg);
+                    log(s(R.string.opened_manager, pkg));
                     return;
                 }
             } catch (Throwable e) {
@@ -1445,10 +1352,10 @@ public class MainActivity extends Activity {
     private void launchManagerViaShell(String pkg, Throwable firstErr) {
         String detail = "";
         try {
-            String out = shell("monkey -p " + shellQuote(pkg)
+            String out = ShizukuShell.shell("monkey -p " + ShizukuShell.shellQuote(pkg)
                     + " -c android.intent.category.LAUNCHER 1 2>&1");
             if (out.contains("Events injected")) {
-                log(t("已自動開啟 SU 管理器：", "Opened SU manager: ") + pkg);
+                log(s(R.string.opened_manager, pkg));
                 return;
             }
             detail = out.trim();
@@ -1456,15 +1363,15 @@ public class MainActivity extends Activity {
             detail = String.valueOf(e);
         }
         try {
-            String comp = shell("cmd package resolve-activity --brief "
-                    + shellQuote(pkg) + " 2>/dev/null | tail -n 1").trim();
+            String comp = ShizukuShell.shell("cmd package resolve-activity --brief "
+                    + ShizukuShell.shellQuote(pkg) + " 2>/dev/null | tail -n 1").trim();
             if (comp.contains("/")) {
-                String out = shell("am start -a android.intent.action.MAIN"
+                String out = ShizukuShell.shell("am start -a android.intent.action.MAIN"
                         + " -c android.intent.category.LAUNCHER -n "
-                        + shellQuote(comp) + " 2>&1");
+                        + ShizukuShell.shellQuote(comp) + " 2>&1");
                 if (!out.contains("Error") && !out.contains("Exception")
                         && !out.contains("Permission Denial")) {
-                    log(t("已自動開啟 SU 管理器：", "Opened SU manager: ") + pkg);
+                    log(s(R.string.opened_manager, pkg));
                     return;
                 }
                 detail = out.trim();
@@ -1472,414 +1379,128 @@ public class MainActivity extends Activity {
         } catch (Throwable e) {
             detail = String.valueOf(e);
         }
-        log(t("無法自動開啟 SU 管理器：", "Could not open SU manager: ") + pkg
+        log(s(R.string.could_not_open_manager, pkg)
                 + (detail.isEmpty() ? "" : " — " + detail)
                 + (firstErr != null ? " (" + firstErr + ")" : ""));
     }
 
-    private void deployAll() throws Exception {
-        log(t("正在部署資產到 ", "Deploying assets to ") + WORK + " ...");
-        String[] names = deployNames();
-        java.util.TreeSet<String> dirs = new java.util.TreeSet<>();
-        dirs.add(WORK);
-        for (String name : names) {
-            int slash = name.lastIndexOf('/');
-            if (slash > 0)
-                dirs.add(WORK + "/" + name.substring(0, slash));
-        }
-        StringBuilder preCmd = new StringBuilder();
-        for (String dir : dirs)
-            preCmd.append("mkdir -p ").append(shellQuote(dir)).append(" && ");
-        preCmd.append("echo OK || echo FAIL");
-        String pre = shell(preCmd.toString());
-        if (!pre.contains("OK"))
-            throw new IllegalStateException("Cannot create work directories under " + WORK);
-        for (String name : names) {
-            profiles.verifyAssetHash(name);
-            stageAsset(name);
-        }
-        stageNativeSo();
-        log(t("資產部署完成", "Deployment complete"));
-    }
-
     private void startClean() {
-        final JobState js = JobState.tryStart(JobState.Kind.CLEAN);
-        if (js == null) {
-            log(t("已有任務正在執行，請稍後再試", "A job is already running, try again later"));
+        boolean started = JobController.start(this, JobController.Kind.CLEAN,
+                "rootmygalaxy-clean", () -> {
+                    try {
+                        log(s(R.string.cleaning));
+                        String d = ShizukuShell.shellQuote(AssetDeployer.WORK);
+                        String fallback = "rm -rf " + d + "; echo CLEAN_OK";
+                        String cmd = "if [ -f "
+                                + ShizukuShell.shellQuote(AssetDeployer.WORK + "/clean.sh")
+                                + " ]; then sh "
+                                + ShizukuShell.shellQuote(AssetDeployer.WORK + "/clean.sh")
+                                + "; else " + fallback + "; fi";
+                        log(ShizukuShell.shell(cmd));
+                    } catch (Throwable e) {
+                        log(s(R.string.clean_failed_prefix) + e);
+                    } finally {
+                        runOnUiThread(this::checkRootStatus);
+                    }
+                });
+        if (!started) {
+            log(s(R.string.job_already_running_retry));
             return;
         }
-        startJobKeepAlive();
-        setControlsEnabled(false);
-        new Thread(() -> {
-            try {
-                log(t("正在清理...", "Cleaning up..."));
-                String d = shellQuote(WORK);
-                String fallback = "rm -rf " + d + "; echo CLEAN_OK";
-                String cmd = "if [ -f " + shellQuote(WORK + "/clean.sh")
-                        + " ]; then sh " + shellQuote(WORK + "/clean.sh")
-                        + "; else " + fallback + "; fi";
-                log(shell(cmd));
-            } catch (Throwable e) {
-                log(t("清理失敗：", "Clean failed: ") + e);
-            } finally {
-                endJob(js);
-                checkRootStatus();
-            }
-        }, "rootmygalaxy-clean").start();
-    }
-
-    private void startJobKeepAlive() {
-        try {
-            JobService.start(this);
-        } catch (Throwable e) {
-            log(t("前景保活失敗：", "Foreground keep-alive failed: ") + e);
-        }
-    }
-
-    private void endJob(JobState js) {
-        try {
-            JobService.stop(this);
-        } catch (Throwable ignored) {
-        }
-        if (js != null)
-            js.finish();
-        runOnUiThread(() -> {
-            if (!isDestroyed())
-                applyJobState();
-        });
-    }
-
-    private String[] deployNames() throws Exception {
-        if (profiles == null || activeProfile == null)
-            throw new IllegalStateException(profilesError != null
-                    ? profilesError : "No matching kernel profile");
-        String mode = selectedExploit();
-        if (activeProfile.exploit(mode) == null)
-            throw new IllegalStateException("profile " + activeProfile.id
-                    + " has no exploit " + mode);
-        ArrayList<String> names = new ArrayList<>();
-        for (String n : BASE_ASSETS)
-            names.add(n);
-        if ("99491".equals(mode)) {
-            names.add("run_99491.sh");
-            names.add("s26u_99491");
-        }
-        names.add(profiles.envAssetPath(activeProfile));
-        names.addAll(profiles.profileAssetPaths(activeProfile, mode));
-        java.util.Collections.sort(names);
-        return names.toArray(new String[0]);
-    }
-
-    private void stageAsset(String name) throws Exception {
-        boolean script = name.endsWith(".sh");
-        boolean text = script || name.endsWith(".txt") || name.endsWith(".md")
-                || name.endsWith(".env") || name.endsWith(".json");
-        if (!text) {
-            try (InputStream in = getAssets().open(name)) {
-                stageStream(in, WORK + "/" + name, name, "644", -1);
-            }
-            return;
-        }
-        // Always write LF line endings to the device.  A CRLF run.sh makes
-        // Android's /system/bin/sh fail on the shebang/options (run.sh[10]:
-        // set: - : unknown option).
-        byte[] raw;
-        try (InputStream in = getAssets().open(name)) {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) > 0)
-                bos.write(buf, 0, n);
-            raw = bos.toByteArray();
-        }
-        byte[] norm = normalizeLf(raw);
-        try (InputStream in = new ByteArrayInputStream(norm)) {
-            stageStream(in, WORK + "/" + name, name,
-                    script ? "755" : "644", norm.length);
-        }
-    }
-
-    /** Strip CR from CRLF line endings so scripts run on Android sh. */
-    private static byte[] normalizeLf(byte[] in) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(in.length);
-        for (int i = 0; i < in.length; i++) {
-            byte b = in[i];
-            if (b == '\r' && i + 1 < in.length && in[i + 1] == '\n')
-                continue;
-            out.write(b);
-        }
-        return out.toByteArray();
-    }
-
-    private long stageStream(InputStream in, String dst, String label, String mode,
-                             long expectedBytes) throws Exception {
-        String tmp = dst + ".tmp." + Long.toHexString(System.nanoTime());
-        long total = 0;
-        Process p = shellProcess("cat > " + shellQuote(tmp));
-        try {
-            try (OutputStream out = p.getOutputStream()) {
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    out.write(buf, 0, n);
-                    total += n;
-                }
-                out.flush();
-            }
-            int rc = p.waitFor();
-            if (rc != 0)
-                throw new IllegalStateException(label + " cat rc=" + rc);
-        } catch (Throwable e) {
-            try {
-                p.destroy();
-            } catch (Throwable ignored) {
-            }
-            try {
-                shell("rm -f " + shellQuote(tmp));
-            } catch (Throwable ignored) {
-            }
-            throw e;
-        }
-        if (expectedBytes >= 0 && total != expectedBytes) {
-            try {
-                shell("rm -f " + shellQuote(tmp));
-            } catch (Throwable ignored) {
-            }
-            throw new IllegalStateException(label + " read incomplete read=" + total
-                    + " expected=" + expectedBytes);
-        }
-        String verify = shell("chmod " + mode + " " + shellQuote(tmp)
-                + " 2>&1; rc=$?; sz=$(stat -c %s " + shellQuote(tmp)
-                + " 2>&1); echo CHMOD_RC=$rc; echo SIZE=$sz");
-        int chmodRc = -1;
-        long written = -1;
-        for (String line : verify.split("\n")) {
-            line = line.trim();
-            if (line.startsWith("CHMOD_RC=")) {
-                try {
-                    chmodRc = Integer.parseInt(line.substring(9).trim());
-                } catch (Throwable ignored) {
-                }
-            } else if (line.startsWith("SIZE=")) {
-                try {
-                    written = Long.parseLong(line.substring(5).trim());
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-        if (chmodRc != 0 || written != total) {
-            try {
-                shell("rm -f " + shellQuote(tmp));
-            } catch (Throwable ignored) {
-            }
-            if (chmodRc != 0)
-                throw new IllegalStateException(label + " chmod rc=" + chmodRc);
-            throw new IllegalStateException(label + " write incomplete read=" + total
-                    + " written=" + written);
-        }
-        String mv = shell("mv -f " + shellQuote(tmp) + " " + shellQuote(dst)
-                + " 2>&1; echo MV_RC=$?");
-        if (!mv.contains("MV_RC=0")) {
-            try {
-                shell("rm -f " + shellQuote(tmp));
-            } catch (Throwable ignored) {
-            }
-            throw new IllegalStateException(label + " rename failed");
-        }
-        return total;
-    }
-
-    private String magicSoPath() {
-        try {
-            String dir = getApplicationInfo().nativeLibraryDir;
-            if (dir != null && !dir.isEmpty()) {
-                File f = new File(dir, "libmagicroot.so");
-                if (f.isFile())
-                    return f.getAbsolutePath();
-            }
-        } catch (Throwable e) {
-            log("nativeLibraryDir: " + e);
-        }
-        return WORK + "/libmagicroot.so";
-    }
-
-    private static String shellQuote(String s) {
-        return "'" + s.replace("'", "'\\''") + "'";
-    }
-
-    private void stageNativeSo() throws Exception {
-        String dir = getApplicationInfo().nativeLibraryDir;
-        if (dir == null || dir.isEmpty())
-            throw new IllegalStateException("nativeLibraryDir unavailable; cannot deploy libmagicroot.so");
-        File src = new File(dir, "libmagicroot.so");
-        if (!src.isFile())
-            throw new IllegalStateException("Missing " + src + " — reinstall the APK and retry");
-        try (InputStream in = new FileInputStream(src)) {
-            stageStream(in, WORK + "/libmagicroot.so", "libmagicroot.so",
-                    "755", src.length());
-        }
-    }
-
-    private String shell(String cmd) throws Exception {
-        return shellCommand(cmd, true, false);
-    }
-
-    private String shellCommand(String cmd, boolean allowPermissionRequest,
-                                boolean quiet) throws Exception {
-        Process p = shellProcess(cmd, allowPermissionRequest, quiet);
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader r = new BufferedReader(
-                new InputStreamReader(p.getInputStream(), "UTF-8"))) {
-            String line;
-            while ((line = r.readLine()) != null)
-                sb.append(line).append('\n');
-        }
-        p.waitFor();
-        return sb.toString();
-    }
-
-    private Process shellProcess(String cmd) throws Exception {
-        return shellProcess(cmd, true, false);
-    }
-
-    private Process shellProcess(String cmd, boolean allowPermissionRequest,
-                                 boolean quiet) throws Exception {
-        IBinder binder = Shizuku.getBinder();
-        if (binder == null || !binder.pingBinder())
-            throw new IllegalStateException("Shizuku unavailable");
-        IShizukuService service = IShizukuService.Stub.asInterface(new ShizukuBinderWrapper(binder));
-        IRemoteProcess remote = service.newProcess(
-                new String[]{"sh", "-c", cmd},
-                new String[]{"PATH=/system/bin:/system/xbin:/data/adb/ksu/bin",
-                        "HOME=/data/local/tmp", "TMPDIR=/data/local/tmp"},
-                "/data/local/tmp");
-        if (remote == null)
-            throw new IllegalStateException("Shizuku refused to start a shell");
-        return new RemoteProcess(remote);
+        runOnUiThread(this::applyJobState);
     }
 
     // ---------- Logging ----------
 
-    private static String tsPrefix() {
-        return "[" + TS.get().format(new Date()) + "] ";
-    }
-
-    private void appendRunLine(String line) {
-        logRaw(tsPrefix() + line);
-    }
-
     private void log(String s) {
-        logRaw(tsPrefix() + s);
+        JobController.log(s);
     }
 
-    private void logRaw(String line) {
-        if (line == null || line.isEmpty())
+    private void syncLogsFromController() {
+        if (logList == null || logAdapter == null)
             return;
-        Log.i(TAG, line);
-        synchronized (pendingLogs) {
-            pendingLogs.add(line);
-            if (logFlushPosted)
-                return;
-            logFlushPosted = true;
-        }
-        runOnUiThread(this::flushPendingLogs);
-    }
-
-    private void flushPendingLogs() {
-        ArrayList<String> batch;
-        synchronized (pendingLogs) {
-            logFlushPosted = false;
-            if (pendingLogs.isEmpty())
-                return;
-            batch = new ArrayList<>(pendingLogs);
-            pendingLogs.clear();
-        }
-        synchronized (logLines) {
-            logLines.addAll(batch);
-            trimUiLines();
-        }
+        logLines.clear();
+        logLines.addAll(JobController.lines());
         logAdapter.notifyDataSetChanged();
         if (!logLines.isEmpty())
             logList.setSelection(logLines.size() - 1);
     }
 
     private void exportLogToSdcard() {
-        runOnUiThread(() -> {
-            flushPendingLogs();
-            StringBuilder sb = new StringBuilder();
-            synchronized (logLines) {
-                for (String line : logLines)
-                    sb.append(line).append('\n');
-            }
-            final String uiLog = sb.toString();
-            new Thread(() -> {
-                try {
-                    StringBuilder all = new StringBuilder();
-                    try {
-                        String raw = shellCommand("cat " + shellQuote(WORK + "/run.log")
-                                + " 2>/dev/null", true, true);
-                        if (raw != null && !raw.isEmpty())
-                            all.append("===== raw run.log =====\n").append(raw);
-                        String life = shellCommand("cat /data/local/tmp/cve98260/life-worker.log"
-                                + " 2>/dev/null", true, true);
-                        if (life != null && !life.isEmpty())
-                            all.append("===== raw life-worker.log =====\n").append(life);
-                        String plog = shellCommand("cat " + shellQuote(WORK + "/payload.log")
-                                + " 2>/dev/null", true, true);
-                        if (plog != null && !plog.isEmpty())
-                            all.append("===== raw payload.log =====\n").append(plog);
-                        String umh = shellCommand("cat /data/local/tmp/w/umh-action.log 2>/dev/null",
-                                true, true);
-                        if (umh != null && !umh.isEmpty())
-                            all.append("===== raw umh-action.log =====\n").append(umh);
-                    } catch (Throwable ignored) {
-                    }
-                    all.append("===== UI log =====\n").append(uiLog);
-                    byte[] data = all.toString().getBytes(StandardCharsets.UTF_8);
-                    Process p = shellProcess("cat > /sdcard/rootmygalaxy.log");
-                    try (OutputStream out = p.getOutputStream()) {
-                        out.write(data);
-                        out.flush();
-                    }
-                    int rc = p.waitFor();
-                    if (rc == 0)
-                        log(t("日誌已匯出到 /sdcard/rootmygalaxy.log",
-                                "Log exported to /sdcard/rootmygalaxy.log"));
-                    else
-                        log(t("日誌匯出失敗 rc=", "Log export failed rc=") + rc);
-                } catch (Throwable e) {
-                    log(t("日誌匯出失敗：", "Log export failed: ") + e);
+        final String uiLog = joinLines(JobController.lines());
+        new Thread(() -> {
+            try {
+                StringBuilder all = new StringBuilder();
+                appendShellLog(all, "run.log", AssetDeployer.WORK + "/run.log");
+                appendShellLog(all, "life-worker.log",
+                        AssetDeployer.WORK + "/life-worker.log");
+                appendShellLog(all, "payload.log", AssetDeployer.WORK + "/payload.log");
+                appendShellLog(all, "umh-action.log", "/data/local/tmp/w/umh-action.log");
+                appendShellLog(all, RUN_RESULT, AssetDeployer.WORK + "/" + RUN_RESULT);
+                all.append("===== UI log =====\n").append(uiLog);
+                byte[] data = all.toString().getBytes(StandardCharsets.UTF_8);
+                Process p = ShizukuShell.shellProcess("cat > /sdcard/rootmygalaxy.log");
+                try (OutputStream out = p.getOutputStream()) {
+                    out.write(data);
+                    out.flush();
                 }
-            }, "rootmygalaxy-export").start();
-        });
+                int rc = p.waitFor();
+                if (rc == 0)
+                    log(s(R.string.export_done));
+                else
+                    log(s(R.string.export_failed_rc_prefix) + rc);
+            } catch (Throwable e) {
+                log(s(R.string.export_failed_prefix) + e);
+            }
+        }, "rootmygalaxy-export").start();
+    }
+
+    private static void appendShellLog(StringBuilder all, String name, String path) {
+        try {
+            String raw = ShizukuShell.shell("cat " + ShizukuShell.shellQuote(path)
+                    + " 2>/dev/null");
+            if (raw != null && !raw.isEmpty())
+                all.append("===== raw ").append(name).append(" =====\n").append(raw);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String resultField(String text, String key) {
+        for (String line : text.split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq > 0 && line.substring(0, eq).trim().equals(key))
+                return line.substring(eq + 1).trim();
+        }
+        return "";
+    }
+
+    private static boolean shellReadable(String path) throws Exception {
+        return ShizukuShell.shell("test -r " + ShizukuShell.shellQuote(path)
+                + " && echo OK || echo MISSING").contains("OK");
+    }
+
+    private static String joinLines(List<String> lines) {
+        StringBuilder sb = new StringBuilder();
+        for (String line : lines)
+            sb.append(line).append('\n');
+        return sb.toString();
     }
 
     private void copyUiLog() {
-        flushPendingLogs();
-        if (logLines.isEmpty()) {
-            Toast.makeText(this, t("日誌是空的", "Log is empty"), Toast.LENGTH_SHORT).show();
+        List<String> lines = JobController.lines();
+        if (lines.isEmpty()) {
+            Toast.makeText(this, s(R.string.log_empty), Toast.LENGTH_SHORT).show();
             return;
-        }
-        StringBuilder sb = new StringBuilder();
-        synchronized (logLines) {
-            for (String line : logLines)
-                sb.append(line).append('\n');
         }
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm == null) {
-            Toast.makeText(this, t("剪貼簿無法使用", "Clipboard unavailable"),
+            Toast.makeText(this, s(R.string.clipboard_unavailable),
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        cm.setPrimaryClip(ClipData.newPlainText("Root My Galaxy log", sb.toString()));
-        Toast.makeText(this, t("已複製 " + logLines.size() + " 行",
-                "Copied " + logLines.size() + " lines"), Toast.LENGTH_SHORT).show();
-    }
-
-    private void trimUiLines() {
-        int excess = logLines.size() - MAX_UI_LINES;
-        if (excess > 0)
-            logLines.subList(0, excess).clear();
+        cm.setPrimaryClip(ClipData.newPlainText("Root My Galaxy log", joinLines(lines)));
+        Toast.makeText(this, s(R.string.copied_lines, lines.size()),
+                Toast.LENGTH_SHORT).show();
     }
 
     private int dp(int v) {
@@ -1930,95 +1551,6 @@ public class MainActivity extends Activity {
             }
             tv.setTextColor(color);
             return tv;
-        }
-    }
-
-    /** Shizuku IRemoteProcess wrapper. */
-    private static final class RemoteProcess extends Process {
-        private final IRemoteProcess remote;
-        private ParcelFileDescriptor.AutoCloseOutputStream stdin;
-        private ParcelFileDescriptor.AutoCloseInputStream stdout;
-        private final CountDownLatch exitLatch = new CountDownLatch(1);
-        private final AtomicBoolean waiterStarted = new AtomicBoolean();
-        private volatile int exitCode;
-        private volatile Throwable waitError;
-        private volatile boolean hasExit;
-
-        RemoteProcess(IRemoteProcess remote) {
-            this.remote = remote;
-        }
-
-        private void ensureWaiter() {
-            if (!waiterStarted.compareAndSet(false, true))
-                return;
-            Thread t = new Thread(() -> {
-                try {
-                    exitCode = remote.waitFor();
-                    hasExit = true;
-                } catch (Throwable e) {
-                    waitError = e;
-                } finally {
-                    exitLatch.countDown();
-                }
-            }, "remote-process-wait");
-            t.setDaemon(true);
-            t.start();
-        }
-
-        @Override public synchronized OutputStream getOutputStream() {
-            if (stdin == null) {
-                try {
-                    stdin = new ParcelFileDescriptor.AutoCloseOutputStream(remote.getOutputStream());
-                } catch (Throwable t) { throw new RuntimeException("stdin", t); }
-            }
-            return stdin;
-        }
-
-        @Override public synchronized InputStream getInputStream() {
-            if (stdout == null) {
-                try {
-                    stdout = new ParcelFileDescriptor.AutoCloseInputStream(remote.getInputStream());
-                } catch (Throwable t) { throw new RuntimeException("stdout", t); }
-            }
-            return stdout;
-        }
-
-        @Override public synchronized InputStream getErrorStream() {
-            try {
-                return new ParcelFileDescriptor.AutoCloseInputStream(remote.getErrorStream());
-            } catch (Throwable t) { throw new RuntimeException("stderr", t); }
-        }
-
-        @Override public int waitFor() throws InterruptedException {
-            ensureWaiter();
-            exitLatch.await();
-            Throwable err = waitError;
-            if (err != null)
-                throw new RuntimeException("waitFor", err);
-            return exitCode;
-        }
-
-        @Override public boolean waitFor(long timeout, TimeUnit unit)
-                throws InterruptedException {
-            ensureWaiter();
-            return exitLatch.await(timeout, unit);
-        }
-
-        @Override public int exitValue() {
-            if (hasExit)
-                return exitCode;
-            try {
-                int code = remote.exitValue();
-                exitCode = code;
-                hasExit = true;
-                return code;
-            } catch (Throwable t) {
-                throw new IllegalThreadStateException("process has not exited");
-            }
-        }
-
-        @Override public void destroy() {
-            try { remote.destroy(); } catch (Throwable ignored) { }
         }
     }
 }

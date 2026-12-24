@@ -18,10 +18,11 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 
+import com.shunyung.rootmygalaxy.s25.R;
+
 /**
  * Keeps the process alive and owns the PARTIAL_WAKE_LOCK while a job is
- * running.  The job thread itself stays in the Activity (moving the whole
- * runChain into a Service would change too much behaviour); a foreground
+ * running.  The job thread itself is owned by JobController; a foreground
  * service is enough to stop Android from freezing/killing the process while
  * the screen is off.
  */
@@ -73,7 +74,7 @@ public final class JobService extends Service {
         // A short-lived job may already have finished (and called stopService)
         // before this start request was delivered.  Do not leave an orphan
         // foreground service/notification behind in that case.
-        if (!JobState.isActive()) {
+        if (!JobController.isActive()) {
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -85,12 +86,10 @@ public final class JobService extends Service {
     }
 
     private void startForegroundCompat() {
-        boolean zh = !"en".equals(getSharedPreferences("rootmygalaxy", MODE_PRIVATE)
-                .getString("lang", "en"));
         Notification.Builder builder = new Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle("Root My Galaxy")
-                .setContentText(zh ? "背景任務執行中" : "Background job running")
+                .setContentTitle(Strings.get(this, R.string.app_name))
+                .setContentText(Strings.get(this, R.string.job_notification_running))
                 .setOngoing(true)
                 .setCategory(Notification.CATEGORY_SERVICE);
         Intent open = new Intent(this, MainActivity.class)
@@ -113,8 +112,9 @@ public final class JobService extends Service {
         if (nm == null)
             return;
         NotificationChannel channel = new NotificationChannel(CHANNEL_ID,
-                "Root My Galaxy 背景任務", NotificationManager.IMPORTANCE_LOW);
-        channel.setDescription("Root 或清理任務執行期間保持 Root My Galaxy 運作");
+                Strings.get(this, R.string.job_channel_name),
+                NotificationManager.IMPORTANCE_LOW);
+        channel.setDescription(Strings.get(this, R.string.job_channel_description));
         channel.setShowBadge(false);
         channel.setSound(null, null);
         nm.createNotificationChannel(channel);

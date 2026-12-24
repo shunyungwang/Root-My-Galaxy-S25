@@ -35,8 +35,8 @@ final class KernelProfiles {
     static final Set<String> KERNEL_FIELDS = Set.of(
             "release", "android", "oneui", "boot_img_sha256");
     static final Set<String> EXPLOIT_98260_FIELDS = Set.of(
-            "schema", "profile", "exploit", "verified", "payload", "ksud",
-            "offsets", "struct");
+            "schema", "profile", "exploit", "verified", "payload",
+            "payload_offsets_sha256", "ksud", "offsets", "struct");
     static final Set<String> EXPLOIT_99491_FIELDS = Set.of(
             "schema", "profile", "exploit", "verified", "profile_asset",
             "ko_syms_asset", "modules");
@@ -52,8 +52,6 @@ final class KernelProfiles {
             "cred_size", "cred_uid_offset", "cred_cap_effective_offset",
             "k_itimer_size", "k_itimer_rb_offset", "task_size",
             "task_cred_offset");
-    static final String[] FLAVORS_98260 = {"onesu", "ksu332", "ksun"};
-    static final String[] FLAVORS_99491 = {"onesu", "ksu332", "ksun"};
 
     private static final Set<String> ASSET_KINDS =
             Set.of("payload", "ksud", "profile", "ko_syms", "module");
@@ -182,13 +180,13 @@ final class KernelProfiles {
         List<String> ids = new ArrayList<>();
         if ("98260".equals(exploit)) {
             ids.add(ep.payload);
-            for (String flavor : FLAVORS_98260) {
+            for (String flavor : Managers.FLAVORS) {
                 ids.add(ep.ksud.get(flavor));
             }
         } else {
             ids.add(ep.profileAsset);
             ids.add(ep.koSymsAsset);
-            for (String flavor : FLAVORS_99491) {
+            for (String flavor : Managers.FLAVORS) {
                 ids.add(ep.modules.get(flavor));
             }
         }
@@ -361,7 +359,7 @@ final class KernelProfiles {
                 profile.exploits.put(exploit, ep);
                 if ("98260".equals(exploit)) {
                     refAsset(ep.payload, "payload", iwhere + ": payload");
-                    for (String flavor : FLAVORS_98260) {
+                    for (String flavor : Managers.FLAVORS) {
                         refAsset(ep.ksud.get(flavor), "ksud",
                                 iwhere + ": ksud." + flavor);
                     }
@@ -370,7 +368,7 @@ final class KernelProfiles {
                             iwhere + ": profile_asset");
                     refAsset(ep.koSymsAsset, "ko_syms",
                             iwhere + ": ko_syms_asset");
-                    for (String flavor : FLAVORS_99491) {
+                    for (String flavor : Managers.FLAVORS) {
                         refAsset(ep.modules.get(flavor), "module",
                                 iwhere + ": modules." + flavor);
                     }
@@ -486,11 +484,13 @@ final class KernelProfiles {
         ep.verified = (Boolean) verified;
         if ("98260".equals(exploit)) {
             ep.payload = requireAssetId(data.get("payload"), where, "payload");
+            requireSha256(data.get("payload_offsets_sha256"), where,
+                    "payload_offsets_sha256");
             Map<String, Object> ksud = asObject(data.get("ksud"), where + ": ksud");
             String kwhere = where + ": ksud";
-            requireFields(ksud, Set.of(FLAVORS_98260), Set.of(FLAVORS_98260), kwhere);
+            requireFields(ksud, Set.of(Managers.FLAVORS), Set.of(Managers.FLAVORS), kwhere);
             Set<String> seen = new LinkedHashSet<>();
-            for (String flavor : FLAVORS_98260) {
+            for (String flavor : Managers.FLAVORS) {
                 String id = requireAssetId(ksud.get(flavor), kwhere, flavor);
                 if (!seen.add(id)) {
                     throw new ProfileException(kwhere
@@ -507,10 +507,10 @@ final class KernelProfiles {
             Map<String, Object> modules = asObject(data.get("modules"),
                     where + ": modules");
             String mwhere = where + ": modules";
-            requireFields(modules, Set.of(FLAVORS_99491), Set.of(FLAVORS_99491),
+            requireFields(modules, Set.of(Managers.FLAVORS), Set.of(Managers.FLAVORS),
                     mwhere);
             Set<String> seen = new LinkedHashSet<>();
-            for (String flavor : FLAVORS_99491) {
+            for (String flavor : Managers.FLAVORS) {
                 String id = requireAssetId(modules.get(flavor), mwhere, flavor);
                 if (!seen.add(id)) {
                     throw new ProfileException(mwhere
@@ -677,14 +677,14 @@ final class KernelProfiles {
                 e99 != null && e99.verified ? "1" : "0");
         if (e98 != null) {
             putEnvAsset(m, "PAYLOAD_98260", e98.payload);
-            for (String flavor : FLAVORS_98260) {
+            for (String flavor : Managers.FLAVORS) {
                 putEnvAsset(m, "KSUD_98260_" + flavor.toUpperCase(), e98.ksud.get(flavor));
             }
         }
         if (e99 != null) {
             putEnvAsset(m, "PROFILE_99491", e99.profileAsset);
             putEnvAsset(m, "SYMS_99491", e99.koSymsAsset);
-            for (String flavor : FLAVORS_99491) {
+            for (String flavor : Managers.FLAVORS) {
                 putEnvAsset(m, "MODULE_99491_" + flavor.toUpperCase(),
                         e99.modules.get(flavor));
             }
