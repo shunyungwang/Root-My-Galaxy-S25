@@ -128,7 +128,7 @@ app/assets/profiles/
     "module_99491_ksu332_s9380zhsfdzl1": {
       "kind": "module",
       "path": "99491_module_ksu332.ko",
-      "sha256": "4b62e082fcd230b807474b4efe78c1cfc7f386be4f71258a093cbdb7de6faeeb"
+      "sha256": "52b5cc22799d50979bb4b0200badb3c68efed6e13d409e8980a0a9f9a2d7202a"
     },
     "module_99491_ksun_s9380zhsfdzl1": {
       "kind": "module",
@@ -450,7 +450,7 @@ App 與 `gen_profiles.py` 要共用同一份規則。若其中一方新增欄位
   hash 字串。
 - 目前 `S9380ZHSFDZL1` 的 98260 和 99491 `verified` 都是 `true`。
 - 用同一個 S9380 設定檔建置 APK，資產檔名與內容和舊版相同；APK 版本改為
-  2.1.0，重建檔為 `dist/RootMyGalaxy-S25-v2.1.0.apk`。
+  2.1.1，重建檔為 `dist/RootMyGalaxy-S25-v2.1.1.apk`。
 - 98260 與 99491 的既有流程與錯誤代碼不變，綁定錯誤核心時仍會拒絕。
 - 在實機重新測試 98260 和 99491；沒有實機結果時，文件不可寫成已驗證。
 - 若任一項不成立，就停止遷移並修正，不可用相容性例外跳過檢查。

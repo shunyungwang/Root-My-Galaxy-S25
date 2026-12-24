@@ -231,7 +231,50 @@ snapshot_logs() {
     } > /sdcard/timeroot.log 2>/dev/null
 }
 
+# OneSU's `late-load` daemonizes before it runs the module stages and only
+# force-stops/restarts the manager after every stage finishes. The module is
+# visible in /proc/modules much earlier, so opening the manager immediately
+# makes OneSU Manager's root shell/install race late-load and can freeze or
+# reboot the device. Wait until the manager restart has settled.
+wait_onesu_late_load() {
+    before="${MGR_PID_BEFORE:-0}"
+    changed=0
+    last=0
+    stable=0
+    i=0
+    echo "[ksu] waiting for OneSU late-load to finish (manager pid=$before)"
+    while [ "$i" -lt 60 ]; do
+        now=$(pidof "$MGR" 2>/dev/null | awk '{print $1}')
+        case "$now" in ''|*[!0-9]*) now=0 ;; esac
+        if [ "$changed" = 0 ] && [ "$now" -gt 0 ] && \
+           { [ "$before" -le 0 ] || [ "$now" != "$before" ]; }; then
+            changed=1
+            echo "[ksu] OneSU late-load restarted manager: pid $before -> $now"
+        fi
+        if [ "$changed" = 1 ] && [ "$now" -gt 0 ] && [ "$now" = "$last" ]; then
+            stable=$((stable + 1))
+        else
+            stable=0
+        fi
+        last="$now"
+        if [ "$stable" -ge 2 ]; then
+            echo "[ksu] OneSU late-load complete: manager pid $now settled"
+            return 0
+        fi
+        i=$((i + 1))
+        sleep 1
+    done
+    echo "[ksu] OneSU late-load completion not observed; stopping manager before launch"
+    am force-stop "$MGR" >/dev/null 2>&1 || true
+    return 1
+}
+
 export CVE98260_KSU_PACKAGE="$MGR"
+MGR_PID_BEFORE=0
+if [ "$FLAVOR" = "onesu" ]; then
+    MGR_PID_BEFORE=$(pidof "$MGR" 2>/dev/null | awk '{print $1}')
+    case "$MGR_PID_BEFORE" in ''|*[!0-9]*) MGR_PID_BEFORE=0 ;; esac
+fi
 # Root-executed logs from an earlier run may not be removable by the shell
 # user (Enforcing SELinux), so never treat an old log as this run's result.
 rm -f "$ACTION_LOG" "$D/run.log" /data/local/tmp/cve98260/life-worker.log 2>/dev/null
@@ -240,6 +283,7 @@ echo "[umh] launching Root My Galaxy SamTimer payload flavor=$FLAVOR"
 "$D/magicroot" payload "$PAYLOAD" "$MGR" "$PLOG" >/dev/null 2>&1 </dev/null &
 launcher_pid=$!
 ok=0
+parked_fail=0
 seen=0
 tick=0
 while :; do
@@ -253,6 +297,18 @@ while :; do
     tick=$((tick + 1))
     if grep -q '^CVE98260_APP_ROOT_PROOF' "$PLOG"; then
         ok=1
+        break
+    fi
+    # A failed SamTimer chain parks the timer holder before UMH runs.  The
+    # launcher then keeps polling for 600s even though the module can no
+    # longer load.  Detect the failure parking line and fail fast instead.
+    if ! grep -q '^kernelsu ' /proc/modules 2>/dev/null && \
+       grep -qF 'parking without reap (zombie held)' "$PLOG" 2>/dev/null && \
+       ! grep -qF 'umhpipe done -- parking without reap' "$PLOG" 2>/dev/null; then
+        echo "[umh] payload failed and parked before loading kernelsu"
+        printf '%s\n' "$BOOT_ID" > "$PARKED" 2>/dev/null || true
+        snapshot_logs
+        parked_fail=1
         break
     fi
     # The reference payload keeps waiting for 600s when the UMH action
@@ -294,7 +350,16 @@ if [ "$ok" = 1 ]; then
     lrc=$?
 fi
 
+if [ "$parked_fail" = 1 ]; then
+    echo "PARKED=1"
+    echo "FAIL=parked_zombie (payload failed before loading kernelsu; reboot before retry)"
+    exit 1
+fi
+
 if [ "$ok" = 1 ] && grep -q '^kernelsu ' /proc/modules; then
+    if [ "$FLAVOR" = "onesu" ]; then
+        wait_onesu_late_load
+    fi
     echo "[umh] module live; probing su"
     OUT=$(su -c id 2>&1)
     rc=$?

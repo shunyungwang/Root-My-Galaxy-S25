@@ -1,10 +1,10 @@
 # 管理器整合檢查清單與 OneSU 問題記錄
 
-本文件記錄 v2.1.0 建置修正的 OneSU Manager v1.0 問題，以及以後新增管理器或
+本文件記錄 v2.1.1 建置修正的 OneSU Manager v1.0 問題，以及以後新增管理器或
 更新管理器版本時必須重複檢查的項目。請搭配 `docs/add-manager-version.zh-TW.md`
 一起閱讀。
 
-## v2.1.0 修正的 OneSU Manager v1.0 問題
+## v2.1.1 修正的 OneSU Manager v1.0 問題
 
 ### 1. 98260 取得 Root 後，OneSU Manager 顯示「尚未安裝」
 
@@ -19,13 +19,15 @@
 - 99491 流程透過 `ko_patch` 直接寫入 `ksu_manager_appid`，所以即使模組憑證
   錯誤，99491 仍可能正常運作，容易讓開發時忽略這個問題。
 
-v2.1.0 修正方式：
+v2.1.1 修正方式：
 
 - 官方 OneSU Manager v1.0 APK 資訊：
   - 套件：`one.su.kernelsu`（別名 `one.su.kernelsu.pr`）
   - 憑證 DER 大小：`0x358`（856 bytes）
   - 憑證 SHA-256：
     `bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`
+- 建置前先套用 `poc/99491/patches/onesu-samsung-rkp-safe.patch` 與
+  `poc/99491/patches/onesu-manager-kbuild-include.patch`。
 - 建置 OneSU 模組時傳入：
   `KSU_PACKAGE_NAME=one.su.kernelsu`、`KSU_EXPECTED_SIZE=0x358`、
   `KSU_EXPECTED_HASH=bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`。
@@ -50,7 +52,7 @@ v2.1.0 修正方式：
   S25 的核心字串是 `6.6.127-android15-8-...`；只有 `Working` 的 Version 要一致
   為 `32778-6`。
 
-v2.1.0 修正方式：
+v2.1.1 修正方式：
 
 - 在 `make` 傳入 `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`，或在提交數
   相同的 git 目錄建置。
@@ -68,19 +70,73 @@ v2.1.0 修正方式：
 `post-fs-data`、`services`、`boot-completed`、模組掛載與 `service.sh`；
 OneSU 本身已執行這些階段。
 
-v2.1.0 修正方式：只有 `!late_ok` 時才執行上述階段、模組掛載、`service.sh` 與
+v2.1.1 修正方式：只有 `!late_ok` 時才執行上述階段、模組掛載、`service.sh` 與
 `sudaemon`。`late-load` 成功後不再重跑。
+
+### 7. 98260 取得 OneSU Root 後開啟管理器當機或重啟
+
+原因：OneSU `ksud late-load` 會先 daemonize，模組載入後便可能被
+`/proc/modules` 看到，但 late-load 還在執行模組階段，最後才
+`am force-stop`／`am start` 重啟管理器。98260 的 `run.sh` 在模組出現且
+`su` 可用後就輸出 `DONE`，App 隨即開啟管理器，讓 OneSU Manager 的
+`install()` 與 root shell 和 late-load 重啟程序重疊。
+
+修正方式：98260 的 `run.sh` 在回報 `DONE` 前，會記錄管理器原本的 pid，等待
+OneSU late-load 重啟管理器且新 pid 連續穩定後才繼續開啟管理器；逾時則先
+`am force-stop` 再交給 App 啟動。99491 原本就已在 `late-load` 成功後等待
+管理器 pid 變化與 `su` 可用。
+
+### 8. OneSU 取得 Root 成功後幾秒當機或重啟
+
+原因：OneSU 的 Samsung 相容程式碼對核心文字做 live text patch，且沒有同步
+DEFEX 憑證：
+
+- `compat/defex.c` 透過 `aarch64_insn_patch_text()` 對
+  `task_defex_enforce` 做 branch patch。
+- `arm64/syscall_hook.c` 對 `__arm64_sys_ni_syscall` 做 branch patch（RKP 下
+  `sys_call_table` 寫入會轉成函式 branch patch）。
+- `feature/selinux_hide.c` 在模組初始化時就對 `sel_open_handle_status` 做
+  branch patch，即使功能未啟用。
+- `escape_with_root_profile()`、`escape_to_root_for_init()` 與
+  `escape_to_root_for_adb_root()` 未呼叫已實機驗證的 KernelSU v3.3.2 Samsung
+  建置所使用的 DEFEX 憑證同步。
+
+Samsung RKP 完整性檢查會在 root 後拒絕這些核心文字修改，所以 root 短暫成功，
+幾秒後裝置當機或重啟。
+
+修正方式：對 OneSU-Manager v1.0 原始碼套用
+`poc/99491/patches/onesu-samsung-rkp-safe.patch`，並重建 99491 模組與
+`ksud-onesu` 內嵌模組：
+
+- `compat/defex.c` 改用 kprobe 攔截 `task_defex_enforce`，放行 uid 0 工作
+  （KernelSU domain，以及 `samsung_defex_broad_root`），並在每次切換 root
+  憑證後呼叫 `ksu_samsung_defex_sync_current()`。
+- `arm64/patch_memory.c` 在 `ksu_rkp_key` 啟用時讓 `ksu_patch_text()` 直接
+  回傳 `-EOPNOTSUPP` 拒絕核心文字／rodata 寫入（與 KernelSU v3.3.2 的
+  `CONFIG_KSU_SAMSUNG_NO_PATCH_TEXT` 行為相同），syscall dispatcher、LSM
+  hook 與 `selinux_hide` slot 在 RKP 下都無法走修補路徑。
+  `arm64/syscall_hook.c` 因此不安裝 dispatcher，`syscall_hook_manager.c`
+  改以 kprobe 攔截 `execve`、`newfstatat`、`faccessat`、`statx`、
+  `faccessat2`，並以 kretprobe 攔截 `__arm64_sys_setresuid`，與已實機驗證的
+  KernelSU v3.3.2 Samsung 建置相同。
+- `feature/selinux_hide.c` 直接使用 KernelSU v3.3.2 檔案：非 RKP 核心仍用
+  slot 指標修補；RKP 下因 `ksu_patch_text()` 拒絕而自動改走 kprobe，攔截
+  `sel_open_handle_status`、`write_op` 的 context／access 處理函式、
+  `selinux_setprocattr` 與 `selinux_inode_setxattr`，搭配每工作 recursion
+  guard。
+
+DEFEX kprobe 與 OneSU RKP-safe 路徑尚未實機驗證。
 
 ### 4. 98260 marker 候選頁 burst miss 後失敗
 
 原因：payload 在一次 burst miss 後就直接跳過該候選頁。
 
-v2.1.0 修正方式：對同一候選頁最多重試 3 次 reclaim，並重試 bootstrap，不再
+v2.1.1 修正方式：對同一候選頁最多重試 3 次 reclaim，並重試 bootstrap，不再
 立即跳到下一頁。
 
 ### 5. 98260 與 99491 管理器選單順序不同
 
-v2.1.0 修正方式：兩個漏洞的選單順序與標籤統一為：自動偵測、OneSU Manager
+v2.1.1 修正方式：兩個漏洞的選單順序與標籤統一為：自動偵測、OneSU Manager
 v1.0、KernelSU v3.3.2、KernelSU Next v3.4.2。舊版 98260 儲存的選單順序以
 `PREF_MANAGER_98260_ORDER` 遷移。`check_consistency.py` 會在兩邊選單不一致時
 失敗。
@@ -174,7 +230,7 @@ v1.0、KernelSU v3.3.2、KernelSU Next v3.4.2。舊版 98260 儲存的選單順�
 - Root 成功且管理器自動開啟。
 - OneSU Manager 顯示 `Working` 與 `Version: 32778-6`（或新的預期版本字串），
   不顯示「尚未安裝」，也不顯示 `16-6`。
-- 99491 取得 Root 後不當機、不凍結。
+- 98260 與 99491 取得 OneSU Root 後開啟管理器都不當機、不凍結、不重啟。
 - 同一開機週期重新執行 99491 不會誤報成功；切換管理器後應顯示
   `FAIL=reboot_required`，重新開機後第一次執行即可正常。
 - 所有支援管理器的選單、自動偵測與順序都正常。
@@ -200,6 +256,8 @@ v1.0、KernelSU v3.3.2、KernelSU Next v3.4.2。舊版 98260 儲存的選單順�
 | 98260 Root 成功但管理器顯示「尚未安裝」 | 模組憑證與官方管理器 APK 不符 | 用官方 `KSU_EXPECTED_SIZE`／`KSU_EXPECTED_HASH` 重建模組與 `ksud` 內嵌模組 |
 | OneSU 顯示 `Version: 16-6` | 沒有 `.git`，Kbuild 退回預設版本 | 傳入 `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`，並檢查 log 與 `do_get_info` |
 | 99491 取得 OneSU Root 後凍結 | OneSU 階段與 `service.sh` 被重複執行 | 只在 `!late_ok` 時執行 |
+| OneSU 取得 Root 成功後幾秒當機或重啟 | OneSU 對核心文字做 live text patch（DEFEX、syscall table、selinux 狀態 hook）且未同步 DEFEX 憑證；Samsung RKP 拒絕 live text patch | 套用 `onesu-samsung-rkp-safe.patch` 並重建兩個 OneSU 模組 |
+| 98260 取得 OneSU Root 後開啟管理器當機／重啟 | 管理器在 OneSU `late-load` 完成前就啟動，與 late-load 重啟重疊 | 等管理器被 late-load 重啟且 pid 穩定後才回報 `DONE` |
 | 找不到 OneSU 套件 | `.ko` 的套件名稱或憑證 hash 錯誤 | 檢查 `KSU_PACKAGE_NAME`、`.ko` 內的 `one.su.kernelsu` 與憑證 SHA-256 |
 | 98260／99491 選單不同 | 只更新了一邊的選單陣列 | 兩邊陣列與標籤保持一致，執行 `check_consistency.py` |
 | 重建後 99491 拒絕模組 | `assets.json`、設定檔或 `s26u_99491` 白名單過期 | 重新產生設定檔並重跑 `rebuild_s26u.sh` |

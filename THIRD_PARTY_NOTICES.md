@@ -20,26 +20,26 @@ Included assets:
 - `app/assets/ksud-ksu332-pa3q-S9380ZHSFDZL1-kdp`
   (built from KernelSU v3.3.2 with `KernelSU-v3.3.2-samsung-kdp-rkp-defex.patch`,
   embedding the S9380 kdp module below;
-  SHA-256 `b464e06921d80c854493e04a7cf8225f1cec196a56db724ea76f238c363532fa`)
+  SHA-256 `60d91f521d673944f54933d150bd7a3e171cc3cd7fbc6206d96a1526eb78df42`)
 - `app/assets/ksud-ksun-pa3q-S9380ZHSFDZL1-kdp`
   (source: `kernelsu/ksud-next-pa3q-S9380ZHSFDZL1-kdp`,
   SHA-256 `63747cc23b541cabbcb5f66a4e26e2f3bb6bb5253323eaee1935c8f4a967abba`)
 - `app/assets/ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`
   (built from OneSU-Manager v1.0 with the S9380 module embedded at
   `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`;
-  SHA-256 `534f3022168593caf4cb1988dfb9319c90b5c2edcc9b8966323f0d4e55612ada`)
+  SHA-256 `05a5a3002463974e70d01d645251e05f8125e1f8b73a4287b76cd1299571d1c6`)
 - `app/assets/99491_module_ksu332.ko`
   (built from KernelSU v3.3.2 with `KernelSU-v3.3.2-samsung-kdp-rkp-defex.patch`
   for `6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k`;
-  SHA-256 `4b62e082fcd230b807474b4efe78c1cfc7f386be4f71258a093cbdb7de6faeeb`)
+  SHA-256 `52b5cc22799d50979bb4b0200badb3c68efed6e13d409e8980a0a9f9a2d7202a`)
 - `app/assets/99491_module_ksun.ko`
   (source: `kernelsu/android15-6.6_kernelsu-next-pa3q-S9380ZHSFDZL1-kdp.ko`,
   SHA-256 `4cf4b4fbe6914194fb126c4df769d9f6fbacd864909f44f6f358933a57d2e166`)
 - `app/assets/99491_module_onesu.ko`
   (built from OneSU-Manager v1.0 with
-  `poc/99491/patches/onesu-rkp-far-jump.patch` and
+  `poc/99491/patches/onesu-samsung-rkp-safe.patch` and
   `poc/99491/patches/onesu-manager-kbuild-include.patch`;
-  SHA-256 `c618266f2890bb719052c3643f105245f6837a00ec65e730afce6c0b94369b7e`)
+  SHA-256 `0c3bc2ccc9ffec7d4655026027f6cebc245e1695d382ec0cb0179b39e245e400`)
 
 The KernelSU v3.3.2 module and paired `ksud` are built from
 [tiann/KernelSU](https://github.com/tiann/KernelSU) v3.3.2 (GPL-2.0) with the
@@ -63,7 +63,7 @@ on [diabl0w/KernelSU](https://github.com/diabl0w/KernelSU) and
 
 - `app/assets/99491_module_onesu.ko`: android15-6.6 module built for the
   S9380 profile with `KSU_PACKAGE_NAME=one.su.kernelsu`,
-  `poc/99491/patches/onesu-rkp-far-jump.patch`, and
+  `poc/99491/patches/onesu-samsung-rkp-safe.patch`, and
   `poc/99491/patches/onesu-manager-kbuild-include.patch`.
 - `app/assets/ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`: aarch64 `ksud` built from
   the same source with the module above embedded at

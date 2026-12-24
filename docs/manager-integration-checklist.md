@@ -1,10 +1,10 @@
 # Manager integration checklist and OneSU postmortem
 
-This file records the OneSU Manager v1.0 problems fixed in the v2.1.0 build
+This file records the OneSU Manager v1.0 problems fixed in the v2.1.1 build
 and the checks to repeat whenever you add a manager or update a manager
 version. Read it together with `docs/add-manager-version.md`.
 
-## OneSU Manager v1.0 problems fixed in v2.1.0
+## OneSU Manager v1.0 problems fixed in v2.1.1
 
 ### 1. 98260 root succeeded, but OneSU Manager showed "not installed"
 
@@ -22,7 +22,7 @@ Cause:
   99491 can work even when the module certificate is wrong. That can hide
   the bug during development.
 
-Fix in v2.1.0:
+Fix in v2.1.1:
 
 - Official OneSU Manager v1.0 APK identity:
   - Package: `one.su.kernelsu` (alias `one.su.kernelsu.pr`)
@@ -32,6 +32,9 @@ Fix in v2.1.0:
 - Build the OneSU module with:
   `KSU_PACKAGE_NAME=one.su.kernelsu`, `KSU_EXPECTED_SIZE=0x358`,
   `KSU_EXPECTED_HASH=bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`.
+- Apply `poc/99491/patches/onesu-samsung-rkp-safe.patch` and
+  `poc/99491/patches/onesu-manager-kbuild-include.patch` to the OneSU-Manager
+  v1.0 source before building.
 - Copy the stripped module into
   `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko` and rebuild
   `ksud-onesu` with `KSU_PACKAGE_NAME=one.su.kernelsu`. Do not reuse an old
@@ -56,7 +59,7 @@ Cause:
   `6.6.127-android15-8-...`; only the `Working` Version value must be
   `32778-6`.
 
-Fix in v2.1.0:
+Fix in v2.1.1:
 
 - Pass `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778` to `make`, or build
   inside a git checkout whose commit count gives the same number.
@@ -75,19 +78,77 @@ Cause: `endgame_s26u.c` ran OneSU `post-fs-data`, `services`,
 `boot-completed`, module mounts and `service.sh` again after `ksud late-load`
 had already succeeded. OneSU runs those stages itself.
 
-Fix in v2.1.0: run stages, module mounts, `service.sh` and `sudaemon` only
+Fix in v2.1.1: run stages, module mounts, `service.sh` and `sudaemon` only
 in the `!late_ok` fallback. When `late-load` succeeds, do not run them again.
+
+### 7. 98260 crashed or rebooted when opening the manager after OneSU root
+
+Cause: OneSU `ksud late-load` daemonizes immediately. The module can appear in
+`/proc/modules` while late-load is still running module stages; it restarts
+the manager (`am force-stop` / `am start`) only at the end. The 98260 `run.sh`
+printed `DONE` as soon as the module was visible and `su` worked, so the app
+opened OneSU Manager while its `install()` and root-shell startup overlapped
+the final late-load restart.
+
+Fix: before printing `DONE`, the 98260 `run.sh` records the manager's previous
+pid, waits for OneSU late-load to restart the manager, and requires the new
+pid to stay stable before the app opens the manager. On timeout it stops the
+manager with `am force-stop` and lets the app start it. The 99491 flow already
+waited for the manager pid change and usable `su` after `late-load`.
+
+### 8. OneSU root succeeded, then the device crashed or rebooted a few seconds later
+
+Cause: OneSU's Samsung compatibility code live-patched kernel text and did not
+synchronize DEFEX credentials:
+
+- `compat/defex.c` branch-patched `task_defex_enforce` through
+  `aarch64_insn_patch_text()`.
+- `arm64/syscall_hook.c` branch-patched `__arm64_sys_ni_syscall` (the
+  `sys_call_table` write becomes a function branch patch under RKP).
+- `feature/selinux_hide.c` branch-patched `sel_open_handle_status` at module
+  init even while the feature was disabled.
+- `escape_with_root_profile()`, `escape_to_root_for_init()` and
+  `escape_to_root_for_adb_root()` did not call the DEFEX credential sync used
+  by the device-tested KernelSU v3.3.2 Samsung build.
+
+Samsung RKP integrity checks reject live kernel text modifications after root,
+so root worked briefly and the device then crashed or rebooted.
+
+Fix: apply `poc/99491/patches/onesu-samsung-rkp-safe.patch` to the OneSU
+Manager v1.0 source and rebuild both the 99491 module and the module embedded
+in `ksud-onesu`:
+
+- `compat/defex.c` registers a kprobe on `task_defex_enforce` to bypass uid-0
+  tasks (KernelSU domain, plus `samsung_defex_broad_root`), and adds
+  `ksu_samsung_defex_sync_current()` after every root credential change.
+- `arm64/patch_memory.c` makes `ksu_patch_text()` refuse live kernel/rodata
+  writes with `-EOPNOTSUPP` when `ksu_rkp_key` is enabled (the KernelSU
+  v3.3.2 `CONFIG_KSU_SAMSUNG_NO_PATCH_TEXT` behavior), so the syscall
+  dispatcher, LSM hooks and `selinux_hide` slots cannot be patched through
+  any path on RKP. `arm64/syscall_hook.c` then leaves the dispatcher off, and
+  `syscall_hook_manager.c` installs kprobe hooks for `execve`, `newfstatat`,
+  `faccessat`, `statx`, `faccessat2` and a kretprobe on
+  `__arm64_sys_setresuid`, the same mechanism as the device-tested KernelSU
+  v3.3.2 Samsung build.
+- `feature/selinux_hide.c` is the KernelSU v3.3.2 file unchanged: slot
+  patching stays for kernels without RKP; under RKP `ksu_patch_text()`
+  refuses the patches, so `sel_open_handle_status`, the `write_op`
+  context/access handlers, `selinux_setprocattr` and
+  `selinux_inode_setxattr` all fall back to kprobes with a per-task
+  recursion guard.
+
+The DEFEX kprobe and RKP-safe OneSU path are not yet device-tested.
 
 ### 4. 98260 failed after a marker candidate burst miss
 
 Cause: the payload skipped a candidate page after one burst miss.
 
-Fix in v2.1.0: retry reclaim on the same candidate up to three times and
+Fix in v2.1.1: retry reclaim on the same candidate up to three times and
 retry bootstrap, instead of moving on immediately.
 
 ### 5. 98260 and 99491 manager menus differed
 
-Fix in v2.1.0: both exploit menus use the same order and labels: auto-detect,
+Fix in v2.1.1: both exploit menus use the same order and labels: auto-detect,
 OneSU Manager v1.0, KernelSU v3.3.2, KernelSU Next v3.4.2. Old saved 98260
 selection order migrates through `PREF_MANAGER_98260_ORDER`.
 `check_consistency.py` fails if the menus differ.
@@ -189,7 +250,7 @@ For each exploit, test the manager and check:
 - Root succeeds and the manager opens automatically.
 - OneSU Manager shows `Working` and `Version: 32778-6` (or the new expected
   version string), not "not installed" and not `16-6`.
-- 99491 does not crash or freeze after root.
+- Neither 98260 nor 99491 crashes, freezes, or reboots when the OneSU manager opens after root.
 - Running 99491 again in the same boot never reports a false success; after a
   manager switch it must report `FAIL=reboot_required`, and the first run
   after a reboot must work.
@@ -218,6 +279,8 @@ Do not only change the package/version check or replace the APK. Repeat:
 | 98260 root works but manager says "not installed" | Module certificate does not match released manager APK | Build module and embedded `ksud` module with official `KSU_EXPECTED_SIZE` / `KSU_EXPECTED_HASH` |
 | OneSU shows `Version: 16-6` | Kbuild fallback because `.git` is missing | Pass `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`; verify build log and `do_get_info` |
 | 99491 freezes after OneSU root | Stages and `service.sh` run twice | Run them only in the `!late_ok` fallback |
+| OneSU root succeeds, then the device crashes or reboots a few seconds later | OneSU live-patches kernel text (DEFEX, syscall table, selinux status hook) and does not sync DEFEX creds; Samsung RKP rejects live text patches | Apply `onesu-samsung-rkp-safe.patch` and rebuild both OneSU modules |
+| 98260 crashes or reboots when opening the manager after OneSU root | The manager starts before OneSU `late-load` finishes its restart | Wait for the late-load manager restart and a stable pid before reporting `DONE` |
 | OneSU package not detected | Wrong package name or cert hash in `.ko` | Check `KSU_PACKAGE_NAME`, `one.su.kernelsu` strings, and cert SHA-256 in the `.ko` |
 | 98260 / 99491 menus differ | Only one menu array was updated | Align both arrays and labels; run `check_consistency.py` |
 | 99491 rejects module after rebuild | `assets.json`, profile or `s26u_99491` whitelist is stale | Regenerate profiles and rerun `rebuild_s26u.sh` |

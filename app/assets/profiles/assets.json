@@ -9,12 +9,12 @@
     "ksud_onesu_s9380zhsfdzl1": {
       "kind": "ksud",
       "path": "ksud-onesu-pa3q-S9380ZHSFDZL1-kdp",
-      "sha256": "534f3022168593caf4cb1988dfb9319c90b5c2edcc9b8966323f0d4e55612ada"
+      "sha256": "05a5a3002463974e70d01d645251e05f8125e1f8b73a4287b76cd1299571d1c6"
     },
     "ksud_ksu332_s9380zhsfdzl1": {
       "kind": "ksud",
       "path": "ksud-ksu332-pa3q-S9380ZHSFDZL1-kdp",
-      "sha256": "b464e06921d80c854493e04a7cf8225f1cec196a56db724ea76f238c363532fa"
+      "sha256": "60d91f521d673944f54933d150bd7a3e171cc3cd7fbc6206d96a1526eb78df42"
     },
     "ksud_ksun_s9380zhsfdzl1": {
       "kind": "ksud",
@@ -34,12 +34,12 @@
     "module_99491_onesu_s9380zhsfdzl1": {
       "kind": "module",
       "path": "99491_module_onesu.ko",
-      "sha256": "c618266f2890bb719052c3643f105245f6837a00ec65e730afce6c0b94369b7e"
+      "sha256": "0c3bc2ccc9ffec7d4655026027f6cebc245e1695d382ec0cb0179b39e245e400"
     },
     "module_99491_ksu332_s9380zhsfdzl1": {
       "kind": "module",
       "path": "99491_module_ksu332.ko",
-      "sha256": "4b62e082fcd230b807474b4efe78c1cfc7f386be4f71258a093cbdb7de6faeeb"
+      "sha256": "52b5cc22799d50979bb4b0200badb3c68efed6e13d409e8980a0a9f9a2d7202a"
     },
     "module_99491_ksun_s9380zhsfdzl1": {
       "kind": "module",

@@ -145,6 +145,12 @@ build_module() {
             KSU_GIT_VERSION_VALID=1
             KSU_GIT_VERSION="$ONESU_GIT_VERSION"
         )
+    else
+        # Kbuild's fallback version is 32525, not the upstream tag version.
+        SRC_GIT_VERSION=$(git -C "$SRC" rev-list --count HEAD 2>/dev/null || true)
+        if [ -n "$SRC_GIT_VERSION" ]; then
+            MAKE_ARGS+=(KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION="$SRC_GIT_VERSION")
+        fi
     fi
     echo "Building module $FLAVOR ($RELEASE, profile $PROFILE) in $IMAGE ..."
     MSYS_NO_PATHCONV=1 docker run --rm --privileged \

@@ -139,7 +139,7 @@ All existing assets have stable IDs in one table. `kind` limits the asset use.
     "module_99491_ksu332_s9380zhsfdzl1": {
       "kind": "module",
       "path": "99491_module_ksu332.ko",
-      "sha256": "4b62e082fcd230b807474b4efe78c1cfc7f386be4f71258a093cbdb7de6faeeb"
+      "sha256": "52b5cc22799d50979bb4b0200badb3c68efed6e13d409e8980a0a9f9a2d7202a"
     },
     "module_99491_ksun_s9380zhsfdzl1": {
       "kind": "module",
@@ -502,8 +502,8 @@ After migration, all of these conditions must hold:
 - The current `S9380ZHSFDZL1` 98260 and 99491 profiles both have
   `verified=true`.
 - An APK built with the same S9380 profiles keeps the same asset names and
-  content as the old version. The app version is now 2.1.0 and the rebuilt
-  file is `dist/RootMyGalaxy-S25-v2.1.0.apk`.
+  content as the old version. The app version is now 2.1.1 and the rebuilt
+  file is `dist/RootMyGalaxy-S25-v2.1.1.apk`.
 - The 98260 and 99491 flows and error codes are unchanged. A wrong kernel is
   still rejected.
 - Test 98260 and 99491 again on a real device. Without a device test result,

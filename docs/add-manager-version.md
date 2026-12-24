@@ -5,7 +5,7 @@ add a new version (for example KernelSU v3.3.3) or a new manager (a new SU app).
 
 Before you change a manager, also read
 [`manager-integration-checklist.md`](manager-integration-checklist.md). It
-records the OneSU Manager v1.0 problems fixed in v2.1.0 and the checks that
+records the OneSU Manager v1.0 problems fixed in v2.1.1 and the checks that
 must pass so those problems do not return.
 
 Current support:
@@ -279,7 +279,7 @@ Do all steps in section 2, plus:
 - `uapi/supercall.h` not found: add `-I$(KSU_KERNEL_DIR)/..` to both
   `ccflags-y` and `KSU_RUNNER_CFLAGS` in `kernel/Kbuild`.
 - OneSU-Manager v1.0 build: apply
-  `poc/99491/patches/onesu-rkp-far-jump.patch` and
+  `poc/99491/patches/onesu-samsung-rkp-safe.patch` and
   `poc/99491/patches/onesu-manager-kbuild-include.patch`; the default kernel
   package is `one.su.kernelsu`. Before building the paired `ksud`, copy the
   built module to `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`,

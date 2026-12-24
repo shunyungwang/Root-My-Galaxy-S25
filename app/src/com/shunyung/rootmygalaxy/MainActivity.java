@@ -69,7 +69,7 @@ import rikka.shizuku.ShizukuBinderWrapper;
 public class MainActivity extends Activity {
     private static final String TAG = "RootMyGalaxy";
     private static final String APP_NAME = "Root My Galaxy";
-    private static final String VERSION = "2.1.0";
+    private static final String VERSION = "2.1.1";
     private static final String AUTHOR = "Shunyung Wang";
     private static final String REPO = "Root-My-Galaxy-S25";
     private static final String WORK = "/data/local/tmp/cve98260";

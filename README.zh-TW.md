@@ -35,20 +35,24 @@ android15-6.6 模組（OneSU Manager、KernelSU v3.3.2 或 KernelSU-Next）。
 
 ## APK
 
-已簽章 APK：`dist/RootMyGalaxy-S25-v2.1.0.apk`（已包含在本倉庫）
+已簽章 APK：`dist/RootMyGalaxy-S25-v2.1.1.apk`（已包含在本倉庫）
 
-SHA-256：`7be3563bdc0658e3b347ead8c8f688a1adfdf8179f7a51bb09c4262ecd4f07ec`
+SHA-256：`ee45a7a1175788100ec8c0696433978b849f502cce5c527706ce50410a4bd5d5`
 
-> 注意：本 v2.1.0 建置包含 OneSU Manager 支援修正：兩個 OneSU 模組版本為
+> 注意：本 v2.1.1 建置包含 OneSU Manager 支援修正：兩個 OneSU 模組版本為
 > `32778-6`（不是 `16-6`）、使用官方 OneSU Manager v1.0 憑證、98260 與
-> 99491 管理器選單一致、OneSU `late-load` 成功後不再重跑重複階段，以及
-> 98260 marker page 重試。CVE-2026-99491 會檢查已載入的 `kernelsu` 模組、
+> 99491 管理器選單一致、OneSU `late-load` 成功後不再重跑重複階段、98260
+> 取得 OneSU Root 後會等 `late-load` 完成並重啟管理器後才開啟管理器（避免
+> 管理器啟動與 late-load 重疊造成當機重啟），以及 98260 marker page 重試。CVE-2026-99491 會檢查已載入的 `kernelsu` 模組、
 > 驗證或更新 `ksu_manager_appid`，並在 stage marker 記錄 flavor／管理器／
 > appid／模組 SHA-256；live 模組不相容時會回報 `FAIL=reboot_required`，
-> 不再誤報成功。尚未實機測試。
+> 不再誤報成功。KernelSU v3.3.2 的 Samsung 模組另補上
+> `selinux_inode_setxattr` 的 kprobe 備援：Samsung 核心拒絕
+> `ksu_lsm_hook()` 時改以 kprobe 攔截，讓「隱藏 SELinux 修改」不再回傳
+> `-38`。上述修正與本次重建的 APK 尚未實機測試。
 
 - 套件：`com.shunyung.rootmygalaxy.s25`
-- 應用程式名稱：`Root My Galaxy`（版本 2.1.0）
+- 應用程式名稱：`Root My Galaxy`（版本 2.1.1）
 - 介面語言：預設英文，右上角可切換繁體中文
 - 介面：深色系，含狀態卡、分開的 Root 狀態與 Shizuku 狀態、漏洞選單、SU 管理器選單、主要按鈕與執行日誌
 - Root 成功後自動開啟所選的 SU 管理器
@@ -76,7 +80,7 @@ SamTimer payload（`cve-2026-98260-app.so`）：timer UAF → pipe 讀寫 → fa
 work → `call_usermodehelper` → `uhexec` → 配對 KSud late-load；只使用
 Root My Galaxy 提供的配對 `ksud` 資產，其中 OneSU Manager 資產
 （`ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`）內嵌以 OneSU-Manager v1.0 編譯的
-S9380 模組。本 v2.1.0 建置的模組以官方 OneSU Manager v1.0 APK 憑證建置
+S9380 模組。本 v2.1.1 建置的模組以官方 OneSU Manager v1.0 APK 憑證建置
 （大小 `0x358`、SHA-256
 `bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`），讓
 `track_throne()` 能將 `one.su.kernelsu` 登記為管理器；上游 OneSU Kbuild
@@ -85,6 +89,17 @@ S9380 模組。本 v2.1.0 建置的模組以官方 OneSU Manager v1.0 APK 憑證
 不再是 fallback 的 `16-6`。98260 與 99491 的管理器選單順序統一為：
 OneSU Manager、KernelSU v3.3.2、KernelSU Next。
 
+OneSU 模組在 Samsung RKP 裝置上也不再對核心文字做 live text patch：改用
+kprobe 攔截 `task_defex_enforce`（不再 branch patch），每次切換 root 憑證後
+同步 DEFEX 憑證狀態，並在 RKP 下讓 `ksu_patch_text()` 直接拒絕核心文字／
+rodata 寫入（與 KernelSU v3.3.2 的 `CONFIG_KSU_SAMSUNG_NO_PATCH_TEXT` 行為
+相同）。因此 syscall dispatcher 不會安裝，改以 kprobe sucompat 與
+`setresuid` kretprobe 取代；`feature/selinux_hide.c` 直接使用 KernelSU
+v3.3.2 檔案，slot 修補被拒絕後自動改走 kprobe，攔截
+`sel_open_handle_status`、`write_op` 的 context／access 處理函式、
+`selinux_setprocattr` 與 `selinux_inode_setxattr`，並有每工作 recursion
+guard。此變更針對 OneSU 取得 Root 幾秒後當機或重啟的問題，尚未實機驗證。
+
 CVE-2026-99491 會部署 `s26u_99491`、S9380 剖面與符號表
 （`99491-profiles/S9380ZHSFDZL1.*`）、OneSU Manager 模組
 `99491_module_onesu.ko`，以及 Root My Galaxy 的 S9380 kdp android15-6.6
@@ -92,7 +107,9 @@ CVE-2026-99491 會部署 `s26u_99491`、S9380 剖面與符號表
 （`99491_module_ksu332.ko`、`99491_module_ksun.ko`）。
 Wacom HID UAF 漏洞會依所選管理器打補丁載入對應模組（`allow_shell=1`）、
 取得 root，以管理器 `libksud.so` 執行 `late-load` 使用者空間流程，最後恢復
-Enforcing SELinux。ko-syms 表是三個模組 undefined symbols 的聯集加上
+Enforcing SELinux。KernelSU v3.3.2 的 Samsung 模組另在 `ksu_lsm_hook()`
+被拒絕時，改以 kprobe 攔截 `selinux_inode_setxattr`，讓「隱藏 SELinux 修改」
+不再因 hook 失敗回傳 `-38`。ko-syms 表是三個模組 undefined symbols 的聯集加上
 `init_cred`；載入器仍保留備援，對沒有 `ksu_manager_appid` 的模組改寫
 `do_track_throne` 的 `init_cred`。跑 exploit 前，`run_99491.sh` 會檢查
 `/proc/modules`；若 `kernelsu` 已載入，`s26u_99491 --live` 會驗證
@@ -101,17 +118,22 @@ Enforcing SELinux。ko-syms 表是三個模組 undefined symbols 的聯集加上
 切換仍需要重新開機。`s26u_99491` 在 OneSU `late-load` 成功後不再執行
 `ksud post-fs-data`、`services`、`boot-completed`、模組掛載或模組
 `service.sh`，因為 OneSU 已執行這些階段，重複執行可能造成裝置凍結。
-98260 SamTimer payload 在 marker 候選頁 burst miss 時會對同一候選頁最多重試
-3 次。較早版本曾以 KernelSU v3.3.2 在實機測試 CVE-2026-98260 和
-CVE-2026-99491 兩個漏洞；OneSU Manager 支援、上述修正、移除 KernelSU
-v3.3.1 與 BakaSU／ReSukiSU 支援，以及本次重建的 v2.1.0 APK 尚未實機測試，
-其他 99491 管理器配對也尚未實機驗證。
+98260 的 `run.sh` 在 OneSU 模組出現後，會先等待 OneSU `late-load` 重啟管理器且
+新 pid 穩定，才回報 `DONE` 讓 App 開啟管理器；避免管理器在 `late-load` 尚未
+套用完階段時啟動而當機或重啟。98260 SamTimer payload 在 marker 候選頁 burst miss 時會對同一候選頁最多重試
+3 次；若 payload 在模組載入前失敗並保留 zombie（例如 `marker pfn verify failed`），
+`run.sh` 會立即輸出 `PARKED=1` 與 `FAIL=parked_zombie`，不再等待 600 秒，
+並要求重新開機後再試。較早版本曾以 KernelSU v3.3.2 在實機測試 CVE-2026-98260 和
+CVE-2026-99491 兩個漏洞；OneSU Manager 支援、上述修正（含 KernelSU v3.3.2 的
+`selinux_inode_setxattr` kprobe 備援）、移除 KernelSU v3.3.1 與 BakaSU／ReSukiSU
+支援，以及本次重建的 v2.1.1 APK 尚未實機測試，其他 99491 管理器配對也尚未
+實機驗證。
 
 ## 使用方式
 
 1. 安裝並啟動 Shizuku（ADB 或無線偵錯授權）。
 2. 安裝支援的 SU 管理器 APK（OneSU Manager v1.0、KernelSU v3.3.2、KernelSU-Next v3.4.2）。
-3. 安裝 `RootMyGalaxy-S25-v2.1.0.apk`。
+3. 安裝 `RootMyGalaxy-S25-v2.1.1.apk`。
 4. 開啟 Root My Galaxy，選擇漏洞（98260 或 99491）與管理器，按「一鍵 Root」。
 5. 授權 Shizuku 後，流程會自動部署資產、提權、載入模組並開啟管理器。
 
@@ -142,7 +164,7 @@ v3.3.1 與 BakaSU／ReSukiSU 支援，以及本次重建的 v2.1.0 APK 尚未實
 bash build_apk.sh
 ```
 
-輸出：`dist/RootMyGalaxy-S25-v2.1.0.apk`
+輸出：`dist/RootMyGalaxy-S25-v2.1.1.apk`
 
 只重建 99491 編譯檔（`app/assets/s26u_99491`）：
 

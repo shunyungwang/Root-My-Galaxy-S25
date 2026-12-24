@@ -5,7 +5,7 @@
 
 修改管理器前，也請先讀
 [`manager-integration-checklist.zh-TW.md`](manager-integration-checklist.zh-TW.md)。
-裡面記錄 v2.1.0 修正的 OneSU Manager v1.0 問題，以及避免同樣問題再次發生的
+裡面記錄 v2.1.1 修正的 OneSU Manager v1.0 問題，以及避免同樣問題再次發生的
 檢查項目。
 
 目前支援：
@@ -251,7 +251,7 @@ python scripts/check_consistency.py --ksu-src <乾淨 KSU 來源> \
 - `uapi/supercall.h` 找不到：在 `kernel/Kbuild` 的 `ccflags-y` 和
   `KSU_RUNNER_CFLAGS` 都加上 `-I$(KSU_KERNEL_DIR)/..`。
 - OneSU-Manager v1.0 建置：套用
-  `poc/99491/patches/onesu-rkp-far-jump.patch` 與
+  `poc/99491/patches/onesu-samsung-rkp-safe.patch` 與
   `poc/99491/patches/onesu-manager-kbuild-include.patch`；核心預設套件為
   `one.su.kernelsu`。編譯配對 `ksud` 前，先把編好的模組複製到
   `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`，執行上游的
