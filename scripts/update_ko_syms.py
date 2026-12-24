@@ -2,15 +2,16 @@
 """Add missing undefined symbols of the 99491 modules to the ko-syms table.
 
 Usage:
-  python scripts/update_ko_syms.py [--symbols poc/99491/symbols.json] [--check]
-                                   [--syms FILE]
+  python scripts/update_ko_syms.py [--symbols FILE] [--syms FILE] [--check]
 
 Without --check the table is updated in place.  The target ko-syms file and
 the module list come from the 99491 profile entries in
 app/assets/profiles (profile.ko_syms_asset through assets.json).  Missing
-symbols are looked up in poc/99491/symbols.json.  With --check, nothing is written
-and the exit status is 1 when a table is out of date.  --syms overrides the
-target table and uses all modules referenced by 99491 profiles.
+symbols are looked up in the kernel symbol map for that profile,
+poc/99491/symbols/<profile id>.json.  With --check, nothing is written and
+the exit status is 1 when a table is out of date.  --symbols overrides the
+per-profile map for every target.  --syms overrides the target table and uses
+all modules referenced by 99491 profiles.
 """
 import argparse
 import json
@@ -23,7 +24,11 @@ import gen_profiles
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "app" / "assets"
-DEFAULT_SYMBOLS = ROOT / "poc" / "99491" / "symbols.json"
+SYMBOLS_DIR = ROOT / "poc" / "99491" / "symbols"
+
+
+def symbols_path_for(profile_id):
+    return SYMBOLS_DIR / (profile_id + ".json")
 
 
 def load_table(path):
@@ -58,9 +63,10 @@ def collect_targets():
         syms_rel = assets[exp["ko_syms_asset"]]["path"]
         syms_path = (ASSETS / syms_rel).resolve()
         modules = [ASSETS / assets[exp["modules"][flavor]]["path"]
-                   for flavor in gen_profiles.FLAVORS_99491]
-        entry = targets.setdefault(syms_path, set())
-        entry.update(modules)
+                   for flavor in model["flavors"]]
+        entry = targets.setdefault(syms_path, {"modules": set(), "profiles": []})
+        entry["modules"].update(modules)
+        entry["profiles"].append(profile["id"])
     return targets
 
 
@@ -85,13 +91,14 @@ def process_target(syms_path, modules, symbols_path, check):
         return 1
 
     if not symbols_path.is_file():
-        raise SystemExit("missing symbols file: " + str(symbols_path))
+        raise SystemExit("missing kernel symbols file: " + str(symbols_path))
     data = json.loads(symbols_path.read_text(encoding="utf-8"))
     addr = {s["name"]: s["address"].lower().removeprefix("0x")
             for s in data.get("symbols", [])}
     unknown = [name for name in missing if name not in addr]
     if unknown:
-        raise SystemExit("no address in symbols.json for: " + ", ".join(unknown))
+        raise SystemExit("no address in %s for: %s"
+                         % (symbols_path, ", ".join(unknown)))
     for name in missing:
         entries.append((name, addr[name]))
     entries.sort(key=lambda item: item[0])
@@ -111,24 +118,39 @@ def process_target(syms_path, modules, symbols_path, check):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--symbols", default=str(DEFAULT_SYMBOLS))
-    ap.add_argument("--syms", default="", help="override ko-syms file (uses all 99491 modules)")
+    ap.add_argument("--symbols", default="",
+                    help="override the per-profile kernel symbols file")
+    ap.add_argument("--syms", default="",
+                    help="override ko-syms file (uses all 99491 modules)")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
-    symbols_path = Path(args.symbols)
 
     targets = collect_targets()
     if args.syms:
         modules = set()
-        for mods in targets.values():
-            modules.update(mods)
-        targets = {Path(args.syms).resolve(): modules}
+        profiles = []
+        for entry in targets.values():
+            modules.update(entry["modules"])
+            profiles.extend(entry["profiles"])
+        targets = {Path(args.syms).resolve(): {"modules": modules,
+                                               "profiles": profiles}}
     if not targets:
         print("no 99491 profile defines a ko-syms table", file=sys.stderr)
         return 1
     rc = 0
-    for syms_path, modules in sorted(targets.items()):
-        rc |= process_target(syms_path, modules, symbols_path, args.check)
+    for syms_path, entry in sorted(targets.items()):
+        if args.symbols:
+            symbols_path = Path(args.symbols)
+        else:
+            ids = entry["profiles"]
+            if len(ids) != 1:
+                print("ko-syms: %s is shared by profiles %s; pass --symbols"
+                      % (syms_path, ", ".join(ids)), file=sys.stderr)
+                rc = 1
+                continue
+            symbols_path = symbols_path_for(ids[0])
+        rc |= process_target(syms_path, entry["modules"], symbols_path,
+                             args.check)
     return rc
 
 

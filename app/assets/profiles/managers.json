@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "managers": [
+    {
+      "flavor": "onesu",
+      "name": "OneSU Manager v1.0",
+      "packages": ["one.su.kernelsu", "one.su.kernelsu.pr"],
+      "version": { "name": "32778-6", "code": 32778 }
+    },
+    {
+      "flavor": "ksu332",
+      "name": "KernelSU v3.3.2",
+      "packages": ["me.weishu.kernelsu", "me.weishu.kernelsu.pr"],
+      "version": { "name": "3.3.2" },
+      "label_note_en": "official",
+      "label_note_zh": "官方版"
+    },
+    {
+      "flavor": "ksun",
+      "name": "KernelSU Next v3.4.2",
+      "packages": ["com.rifsxd.ksunext", "com.rifsxd.ksunext.pr"],
+      "version": { "name": "3.4.2" }
+    }
+  ]
+}

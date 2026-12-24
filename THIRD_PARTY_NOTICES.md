@@ -15,7 +15,13 @@ IDs only; `src/kernel_profile.h`, the shell `.env` files and the 99491
 Included assets:
 
 - `app/assets/cve-2026-98260-app.so`
-  (source: `artifacts/pa3q-S9380ZHSFDZL1/cve-2026-98260-app.so`,
+  (source: Root My Galaxy Payloads target `pa3q-S9380ZHSFDZL1`,
+  `src/targets/pa3q-S9380ZHSFDZL1/`; upstream builds it with
+  `make TARGET=pa3q-S9380ZHSFDZL1 ANDROID_NDK_HOME=<NDK> all`. This copy adds
+  the v2.1.0 marker-retry change and is not byte-identical to
+  `artifacts/pa3q-S9380ZHSFDZL1/cve-2026-98260-app.so`. The offsets snapshot it
+  was built for is recorded as `payload_offsets_sha256` in
+  `app/assets/profiles/exploit_98260/S9380ZHSFDZL1.json`;
   SHA-256 `83ebc87a2ce249aacde100626642a81170d76f7501514c516910cd6b5c5efb8a`)
 - `app/assets/ksud-ksu332-pa3q-S9380ZHSFDZL1-kdp`
   (built from KernelSU v3.3.2 with `KernelSU-v3.3.2-samsung-kdp-rkp-defex.patch`,
@@ -88,9 +94,10 @@ MIT. Used in this project:
   built into `s26u_99491`: vermagic and symbol resolution,
   `ksu_manager_appid` seeding for KernelSU/KernelSU-Next, and the fallback
   `do_track_throne`/`init_cred` rewrite for modules without `ksu_manager_appid`.
-- `poc/99491/symbols.json` contains kernel symbol addresses derived from the
-  S25 boot image; `scripts/update_ko_syms.py` uses it to extend the ko-syms
-  table.
+- `poc/99491/symbols/<profile id>.json` contains kernel symbol addresses
+  derived from the matching boot image (currently
+  `poc/99491/symbols/S9380ZHSFDZL1.json`); `scripts/update_ko_syms.py` reads
+  the map for each 99491 profile to extend its ko-syms table.
 - The 99491 profile/symbol table layout (`99491-profiles/S9380ZHSFDZL1.*`) and
   the manager-gated `run_99491.sh` flow adapted for this S25 app.
 
