@@ -78,13 +78,13 @@ v2.1.1 修正方式：只有 `!late_ok` 時才執行上述階段、模組掛載�
 原因：OneSU `ksud late-load` 會先 daemonize，模組載入後便可能被
 `/proc/modules` 看到，但 late-load 還在執行模組階段，最後才
 `am force-stop`／`am start` 重啟管理器。98260 的 `run.sh` 在模組出現且
-`su` 可用後就輸出 `DONE`，App 隨即開啟管理器，讓 OneSU Manager 的
+`su` 可用後就回報成功，App 隨即開啟管理器，讓 OneSU Manager 的
 `install()` 與 root shell 和 late-load 重啟程序重疊。
 
-修正方式：98260 的 `run.sh` 在回報 `DONE` 前，會記錄管理器原本的 pid，等待
-OneSU late-load 重啟管理器且新 pid 連續穩定後才繼續開啟管理器；逾時則先
-`am force-stop` 再交給 App 啟動。99491 原本就已在 `late-load` 成功後等待
-管理器 pid 變化與 `su` 可用。
+修正方式：98260 的 `run.sh` 在寫入 `result.env` 的 `result=done` 前，會記錄
+管理器原本的 pid，等待 OneSU late-load 重啟管理器且新 pid 連續穩定後才繼續
+開啟管理器；逾時則先 `am force-stop` 再交給 App 啟動。99491 原本就已在
+`late-load` 成功後等待管理器 pid 變化與 `su` 可用。
 
 ### 8. OneSU 取得 Root 成功後幾秒當機或重啟
 
@@ -163,7 +163,7 @@ v1.0、KernelSU v3.3.2、KernelSU Next v3.4.2。舊版 98260 儲存的選單順�
   或 live marker 與目前管理器／模組不符，程式輸出 `FAIL=reboot_required`，
   要求重新開機，不再開啟管理器假裝成功。
 - 新 marker 會記錄 `flavor`、`manager`、`appid`、`sha256`；模組第一次載入後
-  也會重新查詢 appid 確認，再輸出 `ROOT DONE`。
+  也會重新查詢 appid 確認，再寫入 `result.env` 的 `result=done`。
 - 同一開機週期在 OneSU、KernelSU v3.3.2、KernelSU Next 之間切換仍必須
   重新開機；KernelSU Next 模組本身可在同一 boot 修正 manager appid。
 
@@ -257,7 +257,7 @@ v1.0、KernelSU v3.3.2、KernelSU Next v3.4.2。舊版 98260 儲存的選單順�
 | OneSU 顯示 `Version: 16-6` | 沒有 `.git`，Kbuild 退回預設版本 | 傳入 `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`，並檢查 log 與 `do_get_info` |
 | 99491 取得 OneSU Root 後凍結 | OneSU 階段與 `service.sh` 被重複執行 | 只在 `!late_ok` 時執行 |
 | OneSU 取得 Root 成功後幾秒當機或重啟 | OneSU 對核心文字做 live text patch（DEFEX、syscall table、selinux 狀態 hook）且未同步 DEFEX 憑證；Samsung RKP 拒絕 live text patch | 套用 `onesu-samsung-rkp-safe.patch` 並重建兩個 OneSU 模組 |
-| 98260 取得 OneSU Root 後開啟管理器當機／重啟 | 管理器在 OneSU `late-load` 完成前就啟動，與 late-load 重啟重疊 | 等管理器被 late-load 重啟且 pid 穩定後才回報 `DONE` |
+| 98260 取得 OneSU Root 後開啟管理器當機／重啟 | 管理器在 OneSU `late-load` 完成前就啟動，與 late-load 重啟重疊 | 等管理器被 late-load 重啟且 pid 穩定後才寫入 `result=done` |
 | 找不到 OneSU 套件 | `.ko` 的套件名稱或憑證 hash 錯誤 | 檢查 `KSU_PACKAGE_NAME`、`.ko` 內的 `one.su.kernelsu` 與憑證 SHA-256 |
 | 98260／99491 選單不同 | 只更新了一邊的選單陣列 | 兩邊陣列與標籤保持一致，執行 `check_consistency.py` |
 | 重建後 99491 拒絕模組 | `assets.json`、設定檔或 `s26u_99491` 白名單過期 | 重新產生設定檔並重跑 `rebuild_s26u.sh` |

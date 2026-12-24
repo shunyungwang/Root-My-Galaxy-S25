@@ -7,32 +7,29 @@
  * CVE-2026-98260 - posix cpu timers: unprivileged uid-0 shell
  * Adapted for the Samsung Galaxy S25 boot.img kernel
  * 6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k by Shunyung Wang, 2026.
- * Target : Honor MagicPad3 Pro 13.3 YLP-W00 / MagicOS 10.0.0,
- *          11.0.0.109 or 11.0.0.117(SP4)
- * Kernel : 6.12.38-android16-5-gfde7767f6ef6-abogki481467632-4k (verified)
- *          6.12.58-android16-6-g3a7ac1674240-abogki541502914-4k (verified)
- *          6.12.58-android16-6-g142ddad31e60-abogki576095858-4k (static, 117)
+ * Target : Samsung Galaxy S25 (SM-S9380) / S9380ZHSFDZL1
+ * Kernel : 6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k
  * SELinux: Enforcing
- * Patches: absent
- * Mitig. : KASLR=on SMEP=on SMAP=on PAN=on; KASAN compiled but disabled
- * Status : EXP(root shell) - shell executes as uid 0 under SELinux
+ * Mitig. : KASLR=on SMEP=on SMAP=on PAN=on
+ * Status : uid-0 shell under u:r:shell:s0 (then KernelSU stages)
  *
  * This copy is built as the app's native library (libmagicroot.so) and is
- * entered through the deployed launcher, which dlopens it and calls
- * cve98260_main() or cve98260_wait().  The exploit itself is unchanged:
- * the child re-execs /proc/self/exe (the launcher) for the private exec cred
- * and the wait child.  CVE_ROOT_SCRIPT, when set, is executed by that uid-0
- * child after the cred write; it is the hand-off point for the KernelSU
- * stages.
+ * entered through the deployed launcher.  The launcher calls
+ * cve98260_main() (modes: ksugrant, shell, leak, default) and dlopens the
+ * Root My Galaxy SamTimer payload for the 98260 payload path.  The child
+ * re-execs /proc/self/exe (the launcher) with "wait" for the private exec
+ * cred and calls cve98260_wait().  CVE_ROOT_SCRIPT, when set, is executed by
+ * that uid-0 child after the cred write; it is the hand-off point for the
+ * KernelSU stages.
  *
- * Instead of pointing the task at a fake cred (exp.c), this stage modifies a
- * real cred in place.  A child execs this binary; the exec allocates a private
- * cred (cred_jar, bytes_req 0xb0, call-site low21 from the profile:
- * 0x19c474 on 11.0.0.109, 0x1935e4 on 11.0.0.117) which is leaked
- * from the kmem trace.  The child blocks on a pipe while the stale timer node
- * is reaped against a payload whose single rb_erase writes
+ * Instead of pointing the task at a fake cred, this stage modifies a real
+ * cred in place.  A child execs this binary; the exec allocates a private
+ * cred (cred_jar, bytes_req 0xb8, alloc 0xc0, call site `cred_site` from the
+ * profile: 0xffffffc0800e49c8 on S9380ZHSFDZL1) which is leaked from the
+ * kmem trace.  The child blocks on a pipe while the stale timer node is
+ * reaped against a payload whose single rb_erase writes
  *
- *     [cred + 4] = 0          (uid/gid of the exec'd child)
+ *     [cred + 8] = 0          (uid/gid of the exec'd child)
  *
  * With cred->uid now 0, the child calls setuid(0): the kernel accepts it
  * without CAP_SETUID because kuid == old->uid, and sets euid/fsuid to 0.
@@ -44,10 +41,12 @@
  * CAP_DAC_OVERRIDE; it is not unrestricted system root.
  *
  * Default action prints id and the context; pass "shell" for an interactive
- * shell.  On any unverified state the process parks without reaping.  A
- * keeper parent (lifecycle.h), a separate session, ignored SIGPIPE, and
- * KSU_CHAIN_HELD/PARKED markers keep that state visible without letting a
- * closed runner pipe or process-group signal kill the launcher.
+ * shell.  "ksugrant" grants root through the KernelSU ioctl and runs
+ * CVE_ROOT_SCRIPT, printing KSU_CHAIN_OK or KSU_CHAIN_FAIL.  On any
+ * unverified state the process parks without reaping.  A keeper parent
+ * (lifecycle.h) supervises the worker, uses a separate session and ignored
+ * SIGPIPE, and reports KSU_CHAIN_HELD / KSU_CHAIN_FAIL markers so a closed
+ * runner pipe or process-group signal cannot kill the launcher.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -1411,8 +1410,8 @@ static void run_plant(unsigned long long target, int kind, int tag,
      * Pre-count timers per 8 KiB slab.  A slab that is not fully owned can
      * contain an object from another process, so its page may not be freed
      * with ours; only fully owned slabs (slab_objs objects) are candidates.
-     * This 6.6 kernel has k_itimer = 0x108 bytes, so an order-1 slab holds
-     * 31 objects instead of the 32 seen on 6.12.
+     * This 6.6 kernel has k_itimer = 0x108 bytes, so an order-1 (8 KiB)
+     * slab holds 31 objects.
      */
     unsigned long long slab_base[NTIMERS];
     int slab_cnt[NTIMERS], own[NTIMERS];

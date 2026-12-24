@@ -34,7 +34,7 @@ Non-goals:
 
 | Location | Content |
 |---|---|
-| `app/src/.../MainActivity.java` | `TARGET_KERNEL`, profile, module, and `ksud` names in `deployNames()` |
+| `app/src/.../AssetDeployer.java` | profile, module, and `ksud` names in `deployNames()` (moved from `MainActivity.java`) |
 | `app/AndroidManifest.xml` | Kernel release in the `x_kernel_profile` meta-data |
 | `app/assets/run.sh` | `ksud-*-pa3q-S9380ZHSFDZL1-kdp` names, payload name |
 | `app/assets/run_99491.sh` | `99491-profiles/S9380ZHSFDZL1.*`, module names and flavor map |
@@ -191,6 +191,7 @@ This file holds kernel data only and no exploit data.
   "exploit": "98260",
   "verified": true,
   "payload": "payload_98260_s9380zhsfdzl1",
+  "payload_offsets_sha256": "bfb599175a340527a5b8e12e18d98c74c2daa035744912cf8cf58335cd1eb46b",
   "ksud": {
     "onesu": "ksud_onesu_s9380zhsfdzl1",
     "ksu332": "ksud_ksu332_s9380zhsfdzl1",
@@ -251,8 +252,14 @@ Field notes:
   the UI must mark it as not verified.
 - Values of `payload`, `ksud`, `profile_asset`, `ko_syms_asset`, and `modules`
   are asset IDs, not paths. The asset `kind` must match the field use.
+- `payload_offsets_sha256` (98260 required): the offsets version the payload
+  was built for; the canonical hash of the core `release` plus `offsets` and
+  `struct`. `scripts/gen_profiles.py --print-payload-offsets-sha <ID>` prints
+  it. After an offsets or struct change, update this field and rebuild the
+  payload.
 - The keys of `ksud` must be the supported 98260 flavors. The keys of
-  `modules` must be exactly the non-auto flavors of `FLAVORS_99491`.
+  `modules` must be exactly the flavors in `Managers.FLAVORS` (from
+  `managers.json`).
 - Different profiles may refer to the same asset ID (for example a shared
   module), but they must not write different paths for it.
 
@@ -423,10 +430,14 @@ reject the whole profile: do not install, deploy, or run.
   format.
 - `ksud`: every key must be a supported 98260 flavor. Every value must be an
   existing `ksud` asset ID and not empty.
+- `payload_offsets_sha256` (98260 required): 64 lowercase hex characters, equal
+  to the canonical hash of `release`, `offsets`, and `struct`. Recompute it
+  with `scripts/gen_profiles.py --print-payload-offsets-sha <ID>`.
 - `offsets` and `struct`: all fields present. Values must not be 0, except the
   trace ID fields, where 0 means probe at runtime.
-- `modules`: keys must be exactly the non-auto flavors of `FLAVORS_99491`, not
-  more and not less. Each value must be a `module` asset ID and must be unique.
+- `modules`: keys must be exactly the flavors in `Managers.FLAVORS` (from
+  `managers.json`), not more and not less. Each value must be a `module` asset
+  ID and must be unique.
 - All `sha256` values: 64 lowercase hex characters, not empty.
 - Profiles may exist and be used only inside the signed APK. Do not accept an
   alternate profile from the user, shell, or an external file.
@@ -522,5 +533,6 @@ After migration, all of these conditions must hold:
 - `assets.json` is the only source of paths. If assets move under
   `profiles/<id>/` later, change only the `path` in `assets.json` and run the
   checks. Do not edit profiles.
-- This design does not cover the manager version table. That stays in
-  `MainActivity`, `run.sh`, and `run_99491.sh`.
+- This design does not cover the manager version table. That is generated
+  from `app/assets/profiles/managers.json` into `Managers.java` and
+  `managers.sh`.

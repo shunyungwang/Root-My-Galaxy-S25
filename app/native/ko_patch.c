@@ -1340,7 +1340,11 @@ static int patch_vermagic(uint8_t *data, size_t len, const char *magic,
     return 0;
 }
 
+#ifdef KO_PATCH_NO_MAIN
+int ko_patch_cli(int argc, char **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
     char err[64];
     char vermagic[512];

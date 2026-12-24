@@ -31,7 +31,9 @@ KEYSTORE=${KEYSTORE:-$ROOT/.build/shunyung.keystore}
 KS_ALIAS=${KS_ALIAS:-shunyung}
 KS_PASS=${KS_PASS:-android}
 KEY_PASS=${KEY_PASS:-android}
-OUT=${OUT:-$ROOT/dist/RootMyGalaxy-S25-v2.1.1.apk}
+VERSION_NAME=$(sed -n '1p' "$ROOT/VERSION" 2>/dev/null | tr -d '\r' || true)
+[ -n "$VERSION_NAME" ] || { echo "missing versionName in VERSION" >&2; exit 1; }
+OUT=${OUT:-$ROOT/dist/RootMyGalaxy-S25-v$VERSION_NAME.apk}
 
 WIN_ANDROID_JAR=$(cygpath -m "$ANDROID_JAR")
 WIN_DEPS=$(cygpath -m "$DEPS")
@@ -42,6 +44,7 @@ command -v javac >/dev/null 2>&1 || { echo "javac not found" >&2; exit 1; }
 [ -x "$BUILD_TOOLS/aapt2.exe" ] || { echo "aapt2 missing" >&2; exit 1; }
 [ -r "$ANDROID_JAR" ] || { echo "android.jar missing: $ANDROID_JAR" >&2; exit 1; }
 [ -d "$DEPS/libs" ] || { echo "app deps missing: $DEPS/libs" >&2; exit 1; }
+"$PY" "$ROOT/scripts/sync_version.py" --check
 
 if [ ! -r "$KEYSTORE" ]; then
     echo "Generating signing keystore for Shunyung Wang..."
@@ -55,7 +58,16 @@ fi
 ANDROID_NDK_HOME="$NDK" bash "$APP/native/build_native.sh"
 
 rm -rf "$BUILD"
-mkdir -p "$BUILD/classes" "$BUILD/dex" "$BUILD/stub-src/androidx/annotation" "$BUILD/stub-classes"
+mkdir -p "$BUILD/classes" "$BUILD/dex" "$BUILD/gen" "$BUILD/stub-src/androidx/annotation" "$BUILD/stub-classes"
+echo "Rebuilding s26u_99491 to verify binary ..."
+ANDROID_NDK_HOME="$NDK" bash "$ROOT/scripts/rebuild_s26u.sh" --out "$BUILD/s26u_99491"
+if [ ! -f "$APP/assets/s26u_99491" ] || \
+   ! cmp -s "$BUILD/s26u_99491" "$APP/assets/s26u_99491"; then
+    echo "Updating app/assets/s26u_99491 from sources"
+    cp -f "$BUILD/s26u_99491" "$APP/assets/s26u_99491"
+else
+    echo "s26u_99491 is up to date with sources"
+fi
 cat > "$BUILD/stub-src/androidx/annotation/RestrictTo.java" <<'EOF'
 package androidx.annotation;
 import java.lang.annotation.*;
@@ -73,11 +85,14 @@ javac --release 17 -d "$BUILD/stub-classes" "$BUILD/stub-src/androidx/annotation
 "$BUILD_TOOLS/aapt2.exe" link -o "$WIN_BUILD/base.apk" -I "$WIN_ANDROID_JAR" \
     --manifest "$WIN_APP/AndroidManifest.xml" \
     --min-sdk-version 30 --target-sdk-version 37 \
+    --java "$WIN_BUILD/gen" \
+    --auto-add-overlay \
     -R "$WIN_BUILD/res.zip"
 
 javac --release 17 -encoding UTF-8 \
     -classpath "$WIN_ANDROID_JAR;$WIN_DEPS/libs/*;$WIN_BUILD/stub-classes" \
-    -d "$WIN_BUILD/classes" $(find "$APP/src" -name '*.java' -print)
+    -d "$WIN_BUILD/classes" $(find "$APP/src" -name '*.java' -print) \
+    "$WIN_BUILD/gen/com/shunyung/rootmygalaxy/s25/R.java"
 jar cf "$WIN_BUILD/app.jar" -C "$WIN_BUILD/classes" .
 
 "$BUILD_TOOLS/d8.bat" --lib "$WIN_ANDROID_JAR" \

@@ -86,15 +86,16 @@ in the `!late_ok` fallback. When `late-load` succeeds, do not run them again.
 Cause: OneSU `ksud late-load` daemonizes immediately. The module can appear in
 `/proc/modules` while late-load is still running module stages; it restarts
 the manager (`am force-stop` / `am start`) only at the end. The 98260 `run.sh`
-printed `DONE` as soon as the module was visible and `su` worked, so the app
+reported success as soon as the module was visible and `su` worked, so the app
 opened OneSU Manager while its `install()` and root-shell startup overlapped
 the final late-load restart.
 
-Fix: before printing `DONE`, the 98260 `run.sh` records the manager's previous
-pid, waits for OneSU late-load to restart the manager, and requires the new
-pid to stay stable before the app opens the manager. On timeout it stops the
-manager with `am force-stop` and lets the app start it. The 99491 flow already
-waited for the manager pid change and usable `su` after `late-load`.
+Fix: before writing `result=done` to `result.env`, the 98260 `run.sh` records
+the manager's previous pid, waits for OneSU late-load to restart the manager,
+and requires the new pid to stay stable before the app opens the manager. On
+timeout it stops the manager with `am force-stop` and lets the app start it.
+The 99491 flow already waited for the manager pid change and usable `su` after
+`late-load`.
 
 ### 8. OneSU root succeeded, then the device crashed or rebooted a few seconds later
 
@@ -177,7 +178,8 @@ Fix:
   manager/module, the run ends with `FAIL=reboot_required` and does not open
   the manager as a false success.
 - The new marker records `flavor`, `manager`, `appid`, and `sha256`. A fresh
-  module load also queries the appid after setup before printing `ROOT DONE`.
+  module load also queries the appid after setup before writing `result=done`
+  to `result.env`.
 - Switching between OneSU, KernelSU v3.3.2, and KernelSU Next in one boot still
   requires a reboot; the KernelSU Next module can update its manager appid in
   place.
@@ -280,7 +282,7 @@ Do not only change the package/version check or replace the APK. Repeat:
 | OneSU shows `Version: 16-6` | Kbuild fallback because `.git` is missing | Pass `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`; verify build log and `do_get_info` |
 | 99491 freezes after OneSU root | Stages and `service.sh` run twice | Run them only in the `!late_ok` fallback |
 | OneSU root succeeds, then the device crashes or reboots a few seconds later | OneSU live-patches kernel text (DEFEX, syscall table, selinux status hook) and does not sync DEFEX creds; Samsung RKP rejects live text patches | Apply `onesu-samsung-rkp-safe.patch` and rebuild both OneSU modules |
-| 98260 crashes or reboots when opening the manager after OneSU root | The manager starts before OneSU `late-load` finishes its restart | Wait for the late-load manager restart and a stable pid before reporting `DONE` |
+| 98260 crashes or reboots when opening the manager after OneSU root | The manager starts before OneSU `late-load` finishes its restart | Wait for the late-load manager restart and a stable pid before writing `result=done` |
 | OneSU package not detected | Wrong package name or cert hash in `.ko` | Check `KSU_PACKAGE_NAME`, `one.su.kernelsu` strings, and cert SHA-256 in the `.ko` |
 | 98260 / 99491 menus differ | Only one menu array was updated | Align both arrays and labels; run `check_consistency.py` |
 | 99491 rejects module after rebuild | `assets.json`, profile or `s26u_99491` whitelist is stale | Regenerate profiles and rerun `rebuild_s26u.sh` |

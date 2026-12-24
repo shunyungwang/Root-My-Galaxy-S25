@@ -36,14 +36,13 @@ STRIP="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin/llvm-strip.exe"
 
 BUILD="$ROOT/.build/s26u"
 mkdir -p "$BUILD"
-sed -e '1s/^/#define main ko_patch_cli\n/' "$KO_PATCH" > "$BUILD/ko_patch_s26u.c"
 
 INCLUDES="-I $POC_DIR/src -I $(dirname "$KO_PATCH")"
 echo "Building s26u_99491 ..."
-"$CC" -O2 -g0 -fPIE -pie -static -pthread \
+"$CC" -O2 -g0 -fPIE -pie -static -pthread -DKO_PATCH_NO_MAIN \
     $INCLUDES \
     "$POC_DIR/src/exp.c" "$POC_DIR/src/hold.c" "$POC_DIR/src/endgame_s26u.c" \
-    "$BUILD/ko_patch_s26u.c" \
+    "$KO_PATCH" \
     -o "$BUILD/s26u_99491"
 "$STRIP" "$BUILD/s26u_99491"
 mkdir -p "$(dirname "$OUT")"

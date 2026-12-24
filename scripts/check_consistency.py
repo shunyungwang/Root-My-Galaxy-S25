@@ -13,6 +13,7 @@ and is missing, those checks are skipped with a warning.
 """
 import argparse
 import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -23,30 +24,44 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rmg_elf import elf_undef_symbols
 import gen_profiles as gp
 import onesu_module_check as omc
+import rmg_version
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO_POC = ROOT / "poc" / "99491"
 ASSETS = ROOT / "app" / "assets"
 PROFILES = ASSETS / "profiles"
-MAIN = ROOT / "app" / "src" / "com" / "shunyung" / "rootmygalaxy" / "MainActivity.java"
-PROFILES_JAVA = ROOT / "app" / "src" / "com" / "shunyung" / "rootmygalaxy" / "KernelProfiles.java"
+JAVA_DIR = ROOT / "app" / "src" / "com" / "shunyung" / "rootmygalaxy"
+MAIN = JAVA_DIR / "MainActivity.java"
+PROFILES_JAVA = JAVA_DIR / "KernelProfiles.java"
+ASSET_DEPLOYER = JAVA_DIR / "AssetDeployer.java"
+JOB_CONTROLLER = JAVA_DIR / "JobController.java"
+SHIZUKU_SHELL = JAVA_DIR / "ShizukuShell.java"
+STRINGS_JAVA = JAVA_DIR / "Strings.java"
+JOB_SERVICE = JAVA_DIR / "JobService.java"
+RES_VALUES = ROOT / "app" / "res" / "values" / "strings.xml"
+RES_VALUES_ZH = ROOT / "app" / "res" / "values-zh-rTW" / "strings.xml"
 RUN = ASSETS / "run.sh"
 RUN99491 = ASSETS / "run_99491.sh"
 PROFILE_ENV = ASSETS / "profile_env.sh"
+SHELL_COMMON = ASSETS / "shell_common.sh"
+MANAGERS_JAVA = ROOT / "app" / "src" / "com" / "shunyung" / "rootmygalaxy" / "Managers.java"
+MANAGERS_SH = ASSETS / "managers.sh"
 MANIFEST = ROOT / "app" / "AndroidManifest.xml"
 KERNEL_HEADER = ROOT / "src" / "kernel_profile.h"
-APK = ROOT / "dist" / "RootMyGalaxy-S25-v2.1.1.apk"
+VERSION_FILE = ROOT / "VERSION"
+APP_VERSION_JAVA = JAVA_DIR / "AppVersion.java"
+SYNC_VERSION = ROOT / "scripts" / "sync_version.py"
+RMG_VERSION = ROOT / "scripts" / "rmg_version.py"
+RELEASE_APK = ROOT / "scripts" / "release_apk.sh"
+SYNC_APK_SHA = ROOT / "scripts" / "sync_apk_sha.py"
+REBUILD_S26U = ROOT / "scripts" / "rebuild_s26u.sh"
+CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+KO_PATCH = ROOT / "app" / "native" / "ko_patch.c"
+CVE98260 = ROOT / "app" / "native" / "cve98260.c"
 GEN = ROOT / "scripts" / "gen_profiles.py"
 BUILD_KSU = ROOT / "scripts" / "build_ksu.sh"
 UPDATE_SYMS = ROOT / "scripts" / "update_ko_syms.py"
 ONESU_CHECK = ROOT / "scripts" / "onesu_module_check.py"
-OLD_MODULE_HASHES = (
-    "0a45fdd0e95a3bbf7776a6e404dfd4d736590ed6ef9e3b817696802839215ec2",
-    "00a4cd9a77cd3ad7089739baf646328f2b3e4e6a750aa72715f5631b2e81a6d2",
-    "a8662e95d01f3a0a07282b7da130a44567b3aab68dca218d48d57d971f06be27",
-    "68e6ce03464d8ec692c29509ed756d306c1e2aab0c0e75db251f3f19ccb43ee1",
-    "b35ff40b96d393a14c9a96a0a91bc82e5e715c057f55d490936c9ebc8ae5b75d",
-)
 
 errors = []
 oks = 0
@@ -98,15 +113,6 @@ def java_set_constants(text):
     return out
 
 
-def java_array_constants(text):
-    out = {}
-    for m in re.finditer(
-            r"static\s+final\s+String\[\]\s+(\w+)\s*=\s*\{(.*?)\};",
-            text, re.S):
-        out[m.group(1)] = re.findall(r'"([^"]+)"', m.group(2))
-    return out
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--poc-dir", default=str(REPO_POC))
@@ -116,22 +122,43 @@ def main():
     args = ap.parse_args()
     poc_dir = Path(args.poc_dir)
 
-    for path in (MAIN, PROFILES_JAVA, RUN, RUN99491, PROFILE_ENV, MANIFEST,
+    for path in (MAIN, PROFILES_JAVA, MANAGERS_JAVA, RUN, RUN99491, PROFILE_ENV,
+                 SHELL_COMMON, MANAGERS_SH, MANIFEST,
+                 ASSET_DEPLOYER, JOB_CONTROLLER, SHIZUKU_SHELL, STRINGS_JAVA,
+                 JOB_SERVICE, RES_VALUES, RES_VALUES_ZH,
                  GEN, BUILD_KSU, UPDATE_SYMS, ONESU_CHECK,
+                 VERSION_FILE, APP_VERSION_JAVA, SYNC_VERSION, RMG_VERSION,
+                 RELEASE_APK, SYNC_APK_SHA, REBUILD_S26U, CI_WORKFLOW, KO_PATCH,
+                 CVE98260,
                  REPO_POC / "src" / "exp.c", REPO_POC / "src" / "hold.c",
                  REPO_POC / "src" / "endgame_s26u.c",
-                 REPO_POC / "src" / "profile_modules.h",
-                 REPO_POC / "symbols.json", ROOT / "app" / "native" / "ko_patch.c"):
+                 REPO_POC / "src" / "profile_modules.h"):
         if not path.is_file():
             fail("missing required file: " + str(path.relative_to(ROOT)))
     if errors:
         return finish()
+    try:
+        version_name, _ = rmg_version.read_version(ROOT)
+    except (OSError, ValueError) as exc:
+        fail("VERSION is invalid: " + str(exc))
+        return finish()
+    apk = rmg_version.apk_path(ROOT, version_name)
 
     jtext = MAIN.read_text(encoding="utf-8")
     pjtext = PROFILES_JAVA.read_text(encoding="utf-8")
+    adtext = ASSET_DEPLOYER.read_text(encoding="utf-8")
+    jctext = JOB_CONTROLLER.read_text(encoding="utf-8")
+    shtext = SHIZUKU_SHELL.read_text(encoding="utf-8")
+    sttext = STRINGS_JAVA.read_text(encoding="utf-8")
+    svtext = JOB_SERVICE.read_text(encoding="utf-8")
+    en_xml = RES_VALUES.read_text(encoding="utf-8")
+    zh_xml = RES_VALUES_ZH.read_text(encoding="utf-8")
     rtext = RUN.read_text(encoding="utf-8")
     r91 = RUN99491.read_text(encoding="utf-8")
     penv = PROFILE_ENV.read_text(encoding="utf-8")
+    sctext = SHELL_COMMON.read_text(encoding="utf-8")
+    mgrtext = MANAGERS_JAVA.read_text(encoding="utf-8")
+    msh = MANAGERS_SH.read_text(encoding="utf-8")
     mtext = MANIFEST.read_text(encoding="utf-8")
 
     try:
@@ -192,73 +219,275 @@ def main():
               "OneSU %s certificate check failed: %s"
               % (label, "; ".join(cert_issues)))
 
-    # ---- 1. Manager menus in MainActivity ----
-    names98260 = java_array(jtext, "MANAGER_NAMES")
-    pkgs98260 = java_array(jtext, "MANAGER_PKGS")
-    names99491 = java_array(jtext, "MANAGER_NAMES_99491")
-    pkgs99491 = java_array(jtext, "MANAGER_PKGS_99491")
-    flavors99491 = java_array(jtext, "FLAVORS_99491")
-    aliases = java_array(jtext, "MANAGER_ALIASES") or []
-    check(all(p in aliases for p in ("one.su.kernelsu", "one.su.kernelsu.pr")),
-          "OneSU Manager packages are in MANAGER_ALIASES",
-          "OneSU Manager packages are missing from MANAGER_ALIASES")
+    # ---- 0b. Version single source, build wiring and CI ----
+    proc = subprocess.run(
+        [sys.executable, str(SYNC_VERSION), "--check"],
+        cwd=str(ROOT), capture_output=True, text=True)
+    check(proc.returncode == 0,
+          "sync_version.py --check passes (VERSION matches manifest and AppVersion.java)",
+          "sync_version.py --check failed: "
+          + (proc.stderr.strip() or proc.stdout.strip()))
+    check("AppVersion.NAME" in jtext
+          and not re.search(r'static\s+final\s+String\s+VERSION\s*=', jtext),
+          "MainActivity takes the version from AppVersion.NAME",
+          "MainActivity still hard-codes a version")
+    en_readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    zh_readme = (ROOT / "README.zh-TW.md").read_text(encoding="utf-8")
+    check(apk.name in en_readme and apk.name in zh_readme
+          and "Releases" in en_readme and "Releases" in zh_readme
+          and "included in this repository" not in en_readme
+          and "已包含在本倉庫" not in zh_readme,
+          "READMEs reference the current APK on GitHub Releases",
+          "READMEs do not reference %s on Releases" % apk.name)
+    build_apk_text = (ROOT / "build_apk.sh").read_text(encoding="utf-8")
+    check("VERSION_NAME" in build_apk_text
+          and "RootMyGalaxy-S25-v$VERSION_NAME.apk" in build_apk_text
+          and "sync_version.py\" --check" in build_apk_text
+          and "rebuild_s26u.sh" in build_apk_text
+          and "cmp -s" in build_apk_text and "cp -f" in build_apk_text,
+          "build_apk.sh checks VERSION, rebuilds s26u_99491 and updates only on change",
+          "build_apk.sh is missing VERSION/sync/rebuild_s26u checks")
+    rel_text = RELEASE_APK.read_text(encoding="utf-8")
+    check(all(s in rel_text for s in ("sync_version.py", "build_apk.sh",
+                                      "sync_apk_sha.py",
+                                      "check_consistency.py")),
+          "release_apk.sh syncs version, builds, updates SHA-256 and checks",
+          "release_apk.sh misses a step")
+    reb_text = REBUILD_S26U.read_text(encoding="utf-8")
+    ko_text = KO_PATCH.read_text(encoding="utf-8")
+    check("-DKO_PATCH_NO_MAIN" in reb_text
+          and "#ifdef KO_PATCH_NO_MAIN" in ko_text
+          and "int ko_patch_cli(" in ko_text
+          and "ko_patch_cli" in
+          (REPO_POC / "src" / "endgame_s26u.c").read_text(encoding="utf-8"),
+          "ko_patch.c selects main/ko_patch_cli with #ifdef KO_PATCH_NO_MAIN",
+          "ko_patch.c/rebuild_s26u.sh still need a sed main rename")
+    ci_text = CI_WORKFLOW.read_text(encoding="utf-8")
+    check("check_consistency.py --skip-apk" in ci_text
+          and "sh -n" in ci_text and "app/assets/*.sh" in ci_text,
+          "CI workflow runs sh -n and check_consistency.py --skip-apk",
+          "CI workflow misses sh -n or check_consistency.py --skip-apk")
+    gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+    check("!/dist/" not in gitignore,
+          ".gitignore does not force-release the APK into git",
+          ".gitignore still unignores a file under dist/")
 
-    check(names98260 is not None and pkgs98260 is not None
-          and len(names98260) == len(pkgs98260) and len(names98260) > 1
-          and pkgs98260[0] == "auto",
-          "98260 manager menu arrays are aligned",
-          "98260 manager menu arrays missing or misaligned")
-    check(names99491 is not None and pkgs99491 is not None
-          and flavors99491 is not None
-          and len(names99491) == len(pkgs99491) == len(flavors99491)
-          and len(names99491) > 1 and flavors99491[0] == "auto",
-          "99491 manager menu arrays are aligned",
-          "99491 manager menu arrays missing or misaligned")
-    check(names98260 is not None and names99491 is not None
-          and names98260 == names99491 and pkgs98260 == pkgs99491,
-          "98260 and 99491 manager menus are identical",
-          "98260 and 99491 manager menus differ")
-    if errors:
-        return finish()
+    # ---- 1. SU manager catalog: profiles/managers.json is the single source ----
+    managers = model["managers"]
+    flavors = list(model["flavors"])
+    expected_flavors = [m["flavor"] for m in managers]
+    expected_ui_flavors = ["auto"] + expected_flavors
+    expected_ui_names = [""] + [m["name"] for m in managers]
+    expected_ui_pkgs = ["auto"] + [m["packages"][0] for m in managers]
+    expected_ui_note_en = [""] + [m["label_note_en"] for m in managers]
+    expected_ui_note_zh = [""] + [m["label_note_zh"] for m in managers]
+    expected_pkgs = [m["packages"][0] for m in managers]
+    expected_packages = [list(m["packages"]) for m in managers]
+    expected_aliases = []
+    for m in managers:
+        expected_aliases += list(m["packages"])
+    expected_vnames = [m["version_name"] for m in managers]
+    expected_vcodes = [-1 if m["version_code"] is None else m["version_code"]
+                       for m in managers]
+    expected_names_zh = "、".join(m["name"] for m in managers)
+    expected_names_en = ", ".join(m["name"] for m in managers)
 
-    for name, pkg in zip(names98260, pkgs98260):
-        if name and pkg != "auto":
-            check(pkg in aliases, "98260 package %s is in MANAGER_ALIASES" % pkg,
-                  "98260 package %s is not in MANAGER_ALIASES" % pkg)
-    for i in range(1, len(names99491)):
-        check(bool(names99491[i]) and bool(pkgs99491[i]),
-              "99491 row %d has name and package" % i,
-              "99491 row %d is missing name or package" % i)
-        if pkgs99491[i] != "auto":
-            check(pkgs99491[i] in aliases,
-                  "99491 package %s is in MANAGER_ALIASES" % pkgs99491[i],
-                  "99491 package %s is not in MANAGER_ALIASES" % pkgs99491[i])
+    check("one.su.kernelsu" in expected_aliases
+          and "one.su.kernelsu.pr" in expected_aliases,
+          "OneSU Manager packages are in managers.json",
+          "OneSU Manager packages are missing from managers.json")
+    onesu = next((m for m in managers if m["flavor"] == "onesu"), None)
+    check(onesu is not None and onesu["version_name"] == "32778-6"
+          and onesu["version_code"] == 32778,
+          "managers.json OneSU Manager accepts versionName 32778-6 or versionCode 32778",
+          "managers.json OneSU Manager version rule is wrong")
 
-    # ---- 2. MainActivity flavor handling ----
-    is_flavor_body = java_method_body(jtext, "private boolean isFlavorPkg")
-    flavor_cases = set(re.findall(r'case\s+"([^"]+)"\s*:', is_flavor_body))
-    installed_body = java_method_body(jtext, "private String installedPkgForFlavor")
-    installed_cases = set(re.findall(r'case\s+"([^"]+)"\s*:', installed_body))
-    auto_body = java_method_body(jtext, "private String resolve99491Manager")
-    auto_m = re.search(r"String\[\]\s*\{([^}]*)\}", auto_body)
-    auto_flavors = re.findall(r'"([^"]+)"', auto_m.group(1)) if auto_m else []
-    selected_body = java_method_body(jtext, "private String selectedFlavor()")
-    selected_flavors = set(re.findall(r'return\s+"([^"]+)"', selected_body))
+    # --- generated Managers.java mirrors managers.json ---
+    check("Generated by scripts/gen_profiles.py" in mgrtext
+          and "Do not edit" in mgrtext,
+          "Managers.java is marked as generated",
+          "Managers.java is missing the generated-file header")
+    j_auto = re.search(r'static\s+final\s+String\s+AUTO\s*=\s*"([^"]+)"\s*;', mgrtext)
+    check(j_auto is not None and j_auto.group(1) == "auto",
+          "Managers.AUTO is auto", "Managers.AUTO is missing or wrong")
+    j_flavors = java_array(mgrtext, "FLAVORS")
+    j_ui_flavors = java_array(mgrtext, "UI_FLAVORS")
+    j_ui_names = java_array(mgrtext, "UI_NAMES")
+    j_ui_pkgs = java_array(mgrtext, "UI_PKGS")
+    j_ui_note_en = java_array(mgrtext, "UI_NOTE_EN")
+    j_ui_note_zh = java_array(mgrtext, "UI_NOTE_ZH")
+    j_pkgs = java_array(mgrtext, "PKGS")
+    j_aliases = java_array(mgrtext, "ALIASES")
+    j_vnames = java_array(mgrtext, "VERSION_NAMES")
+    j_names_zh = re.search(r'static\s+final\s+String\s+NAMES_ZH\s*=\s*"([^"]*)"\s*;', mgrtext)
+    j_names_en = re.search(r'static\s+final\s+String\s+NAMES_EN\s*=\s*"([^"]*)"\s*;', mgrtext)
+    j_packages = None
+    pm = re.search(r"static\s+final\s+String\[\]\[\]\s+PACKAGES\s*=\s*\{(.*?)\n    \};", mgrtext, re.S)
+    if pm:
+        j_packages = [re.findall(r'"((?:[^"\\]|\\.)*)"', row)
+                      for row in re.findall(r"\{([^{}]*)\}", pm.group(1))]
+    j_vcodes = None
+    vcm = re.search(r"static\s+final\s+long\[\]\s+VERSION_CODES\s*=\s*\{([^}]*)\}\s*;", mgrtext)
+    if vcm:
+        j_vcodes = [int(x.strip().rstrip("Ll"))
+                    for x in vcm.group(1).split(",") if x.strip()]
 
-    for flavor in flavors99491[1:]:
-        check(flavor in flavor_cases, "isFlavorPkg handles %s" % flavor,
-              "isFlavorPkg has no case for %s" % flavor)
-        check(flavor in installed_cases, "installedPkgForFlavor handles %s" % flavor,
-              "installedPkgForFlavor has no case for %s" % flavor)
-        check(flavor in auto_flavors, "resolve99491Manager auto list has %s" % flavor,
-              "resolve99491Manager auto list misses %s" % flavor)
-    check(all(f in selected_flavors for f in ("onesu", "ksu332", "ksun")),
-          "selectedFlavor returns onesu/ksu332/ksun",
-          "selectedFlavor misses one of onesu/ksu332/ksun")
+    check(j_flavors == expected_flavors,
+          "Managers.java FLAVORS matches managers.json",
+          "Managers.java flavor array differs from managers.json")
+    check(j_ui_flavors == expected_ui_flavors,
+          "Managers.java UI_FLAVORS matches managers.json (auto first)",
+          "Managers.java UI_FLAVORS differs from managers.json")
+    check(j_ui_names == expected_ui_names and j_ui_pkgs == expected_ui_pkgs
+          and j_ui_note_en == expected_ui_note_en
+          and j_ui_note_zh == expected_ui_note_zh,
+          "Managers.java UI names/packages/notes match managers.json",
+          "Managers.java UI names/packages/notes differ from managers.json")
+    check(j_pkgs == expected_pkgs and j_packages == expected_packages
+          and j_aliases == expected_aliases,
+          "Managers.java PKGS/PACKAGES/ALIASES match managers.json",
+          "Managers.java PKGS/PACKAGES/ALIASES differ from managers.json")
+    check(j_vnames == expected_vnames and j_vcodes == expected_vcodes,
+          "Managers.java VERSION_NAMES/VERSION_CODES match managers.json",
+          "Managers.java VERSION_NAMES/VERSION_CODES differ from managers.json")
+    check(j_names_zh is not None and j_names_zh.group(1) == expected_names_zh
+          and j_names_en is not None and j_names_en.group(1) == expected_names_en,
+          "Managers.java NAMES_ZH/NAMES_EN match managers.json",
+          "Managers.java NAMES_ZH/NAMES_EN differ from managers.json")
+
+    for sig, needle in (
+            ("static String[] packagesOf", "return PACKAGES[i];"),
+            ("static boolean isPackageOfFlavor", "packagesOf(flavor)"),
+            ("static String flavorOfPackage", "return FLAVORS[i];"),
+            ("static boolean versionMatches",
+             "VERSION_CODES[i] >= 0 && versionCode == VERSION_CODES[i]")):
+        body = java_method_body(mgrtext, sig)
+        name = sig.split()[-1]
+        check(bool(body) and needle in body,
+              "Managers.java %s helper is implemented" % name,
+              "Managers.java %s helper is missing" % name)
+
+    # --- generated managers.sh mirrors managers.json ---
+    check("Generated by scripts/gen_profiles.py" in msh
+          and "Do not edit" in msh,
+          "managers.sh is marked as generated",
+          "managers.sh is missing the generated-file header")
+    mal = re.search(r'^MANAGER_ALIASES="([^"]*)"$', msh, re.M)
+    mdesc = re.search(r'^MANAGERS_DESC="([^"]*)"$', msh, re.M)
+    check(mal is not None and mal.group(1).split() == expected_aliases,
+          "managers.sh MANAGER_ALIASES matches managers.json",
+          "managers.sh MANAGER_ALIASES differs from managers.json")
+    check(mdesc is not None and mdesc.group(1) == expected_names_en,
+          "managers.sh MANAGERS_DESC matches managers.json names",
+          "managers.sh MANAGERS_DESC differs from managers.json names")
+    msh_funcs = ("manager_candidates", "manager_flavor_for_pkg",
+                 "manager_read_version", "manager_paired_version",
+                 "manager_paired_version_code", "manager_version_ok",
+                 "manager_load_98260_ksud", "manager_load_99491_module",
+                 "manager_check_99491_assets")
+    missing_fns = [fn for fn in msh_funcs
+                   if not re.search(r"^%s\(\)\s*\{" % re.escape(fn), msh, re.M)]
+    check(not missing_fns,
+          "managers.sh defines the shared helper functions",
+          "managers.sh missing functions: " + ", ".join(missing_fns))
+    msh_issues = []
+    for m in managers:
+        f = m["flavor"]
+        if ("echo %s ;;" % f) not in msh:
+            msh_issues.append("no flavor mapping for " + f)
+        if ('%s) echo "%s" ;;' % (f, m["version_name"])) not in msh:
+            msh_issues.append("no paired version for " + f)
+        if m["version_code"] is not None and \
+                ('%s) echo "%d" ;;' % (f, m["version_code"])) not in msh:
+            msh_issues.append("no paired versionCode for " + f)
+        key = "KSUD_98260_" + f.upper()
+        if ('KSUD_ASSET="$%s"' % key) not in msh or (key + "_SHA256") not in msh:
+            msh_issues.append("no 98260 ksud mapping for " + f)
+        mkey = "MODULE_99491_" + f.upper()
+        if ('MODULE_REL="$%s"' % mkey) not in msh:
+            msh_issues.append("no 99491 module mapping for " + f)
+        if ('check_required_asset "$%s" "$%s_SHA256"' % (mkey, mkey)) not in msh:
+            msh_issues.append("no 99491 asset check for " + mkey)
+    for key in ("PROFILE_99491", "SYMS_99491"):
+        if ('check_required_asset "$%s" "$%s_SHA256"' % (key, key)) not in msh:
+            msh_issues.append("no 99491 asset check for " + key)
+    check(not msh_issues,
+          "managers.sh maps every flavor to its version, ksud, module and asset checks",
+          "managers.sh mapping issues: " + ", ".join(msh_issues))
+
+    # ---- 2. App and scripts consume the generated catalog ----
+    handwritten = re.findall(
+        r"static\s+final\s+String(?:\[\]|\[\]\[\])?\s+(MANAGER_\w+)\b",
+        jtext)
+    check(not handwritten,
+          "MainActivity has no handwritten manager arrays",
+          "MainActivity still has handwritten manager arrays: "
+          + ", ".join(handwritten))
+    app_uses = ("Managers.UI_PKGS", "Managers.UI_NAMES", "Managers.UI_NOTE_ZH",
+                "Managers.UI_NOTE_EN", "Managers.UI_FLAVORS", "Managers.NAMES_ZH",
+                "Managers.NAMES_EN", "Managers.PKGS", "Managers.AUTO",
+                "Managers.ALIASES", "Managers.FLAVORS",
+                "Managers.flavorOfPackage", "Managers.packagesOf",
+                "Managers.isPackageOfFlavor", "Managers.versionMatches")
+    app_missing = [s for s in app_uses if s not in jtext]
+    check(not app_missing,
+          "MainActivity builds menus and checks from Managers",
+          "MainActivity misses generated manager usage: " + ", ".join(app_missing))
+    check("Managers.FLAVORS" in pjtext,
+          "KernelProfiles.java takes its flavors from Managers.FLAVORS",
+          "KernelProfiles.java does not reference Managers.FLAVORS")
+
+    # Generated files are the only place that carries manager package, version
+    # and display name literals.
+    non_generated = (("MainActivity.java", jtext), ("KernelProfiles.java", pjtext),
+                     ("AssetDeployer.java", adtext), ("JobController.java", jctext),
+                     ("ShizukuShell.java", shtext), ("Strings.java", sttext),
+                     ("JobService.java", svtext), ("strings.xml", en_xml),
+                     ("strings-zh-rTW.xml", zh_xml),
+                     ("run.sh", rtext), ("run_99491.sh", r91),
+                     ("profile_env.sh", penv))
+    literal_hits = []
+    for name, text in non_generated:
+        for pkg in expected_aliases:
+            if pkg in text:
+                literal_hits.append("%s: %s" % (name, pkg))
+        for ver in expected_vnames:
+            if ver in text:
+                literal_hits.append("%s: %s" % (name, ver))
+        for m in managers:
+            if m["name"] in text:
+                literal_hits.append("%s: %s" % (name, m["name"]))
+    check(not literal_hits,
+          "manager packages, versions and names live only in managers.json and its generated files",
+          "hard-coded manager literals: " + ", ".join(literal_hits[:6]))
+
+    manifest_missing = [p for p in expected_aliases
+                        if ("<package android:name=\"%s\" />" % p) not in mtext]
+    check(not manifest_missing,
+          "AndroidManifest queries every manager package from managers.json",
+          "AndroidManifest misses manager packages: " + ", ".join(manifest_missing))
+
+    env_src_issues = []
+    for name, text in (("run.sh", rtext), ("run_99491.sh", r91)):
+        if "managers.sh" not in text:
+            env_src_issues.append(name + ": does not source managers.sh")
+    check(not env_src_issues,
+          "run.sh and run_99491.sh source managers.sh",
+          "; ".join(env_src_issues))
+    r98_helpers = ("manager_candidates", "manager_read_version",
+                   "manager_flavor_for_pkg", "manager_paired_version",
+                   "manager_version_ok", "manager_load_98260_ksud")
+    r91_helpers = ("manager_candidates", "manager_read_version",
+                   "manager_flavor_for_pkg", "manager_version_ok",
+                   "manager_load_99491_module", "manager_check_99491_assets")
+    helper_issues = (["run.sh: " + h for h in r98_helpers if h not in rtext]
+                     + ["run_99491.sh: " + h for h in r91_helpers if h not in r91])
+    check(not helper_issues,
+          "run.sh and run_99491.sh use the generated manager helpers",
+          "shell scripts miss generated helpers: " + ", ".join(helper_issues))
 
     # ---- 3. Rule parity between gen_profiles.py and KernelProfiles.java ----
     jsets = java_set_constants(pjtext)
-    jarrays = java_array_constants(pjtext)
     schema_m = re.search(r"static\s+final\s+int\s+SCHEMA\s*=\s*(\d+)\s*;", pjtext)
     check(schema_m is not None and int(schema_m.group(1)) == gp.SCHEMA,
           "KernelProfiles.java SCHEMA matches gen_profiles.py",
@@ -269,13 +498,9 @@ def main():
         check(jsets.get(cname) == set(getattr(gp, cname)),
               "KernelProfiles.java %s matches gen_profiles.py" % cname,
               "KernelProfiles.java %s differs from gen_profiles.py" % cname)
-    for cname in ("FLAVORS_98260", "FLAVORS_99491"):
-        check(jarrays.get(cname) == list(getattr(gp, cname)),
-              "KernelProfiles.java %s matches gen_profiles.py" % cname,
-              "KernelProfiles.java %s differs from gen_profiles.py" % cname)
-    check(flavors99491 == ["auto"] + list(gp.FLAVORS_99491),
-          "MainActivity FLAVORS_99491 matches KernelProfiles.java flavors",
-          "MainActivity FLAVORS_99491 differs from KernelProfiles.java flavors")
+    check(not re.search(r"static\s+final\s+String\[\]\s+FLAVORS\b", pjtext),
+          "KernelProfiles.java has no hard-coded flavor array",
+          "KernelProfiles.java still defines a flavor array")
 
     # ---- 4. Profile separation ----
     forbidden_core = {"payload", "ksud", "offsets", "struct", "modules",
@@ -321,9 +546,6 @@ def main():
           "profile files contain asset paths: " + ", ".join(leaks[:4]))
 
     # ---- 5. App deployment and no hard-coded asset names ----
-    check("TARGET_KERNEL" not in jtext,
-          "MainActivity has no hard-coded TARGET_KERNEL",
-          "MainActivity still has TARGET_KERNEL")
     check("KernelProfiles.load(getAssets())" in jtext
           and "selectByRelease" in jtext,
           "MainActivity loads profiles and selects by kernel release",
@@ -331,20 +553,28 @@ def main():
     check("CVE_PROFILE_ENV" in jtext,
           "MainActivity passes CVE_PROFILE_ENV to the shell",
           "MainActivity does not pass CVE_PROFILE_ENV")
-    base_assets = java_array(jtext, "BASE_ASSETS") or []
-    deploy_body = java_method_body(jtext, "private String[] deployNames()")
-    check("BASE_ASSETS" in deploy_body and "profile_env.sh" in base_assets,
-          "deployNames deploys BASE_ASSETS including profile_env.sh",
-          "deployNames or BASE_ASSETS misses profile_env.sh")
+    base_assets = java_array(adtext, "BASE_ASSETS") or []
+    deploy_body = java_method_body(adtext, "static String[] deployNames(")
+    check("BASE_ASSETS" in deploy_body and "profile_env.sh" in base_assets
+          and "shell_common.sh" in base_assets,
+          "deployNames deploys BASE_ASSETS including profile_env.sh and shell_common.sh",
+          "deployNames or BASE_ASSETS misses profile_env.sh/shell_common.sh")
     check("profileAssetPaths" in deploy_body and "envAssetPath" in deploy_body,
           "deployNames resolves profile asset paths and .env",
           "deployNames does not use profile asset paths/.env")
     check("run_99491.sh" in deploy_body and "s26u_99491" in deploy_body,
           "deployNames deploys 99491 runtime files",
           "deployNames misses 99491 runtime files")
+    check("ShizukuShell.shellProcess" in adtext and "tar xf -" in adtext
+          and "writeTarHeader" in adtext,
+          "AssetDeployer deploys every file through one tar stream",
+          "AssetDeployer no longer uses one tar stream")
 
-    code = (("MainActivity.java", jtext), ("run.sh", rtext),
-            ("run_99491.sh", r91), ("profile_env.sh", penv))
+    code = (("MainActivity.java", jtext), ("AssetDeployer.java", adtext),
+            ("JobController.java", jctext), ("ShizukuShell.java", shtext),
+            ("Strings.java", sttext), ("JobService.java", svtext),
+            ("run.sh", rtext), ("run_99491.sh", r91), ("profile_env.sh", penv),
+            ("shell_common.sh", sctext))
     leaks = []
     for name, text in code:
         for rel in paths:
@@ -366,39 +596,122 @@ def main():
           "AndroidManifest queries OneSU Manager packages",
           "AndroidManifest misses OneSU Manager packages")
 
-    legacy_hits = []
-    for name, text in (("MainActivity.java", jtext), ("run.sh", rtext),
-                       ("run_99491.sh", r91)):
-        for marker in ("samsung-v3.3.1", "32795", "is_onesu_ver",
-                       "isOneSuPkg", "99491_ksu_module_6.6.bin"):
-            if marker in text:
-                legacy_hits.append("%s: %s" % (name, marker))
-    check(not legacy_hits,
-          "legacy OneSU manager support is removed from app and scripts",
-          "legacy OneSU markers remain: " + ", ".join(legacy_hits))
-    check(all("32778-6" in text for text in (jtext, rtext, r91))
-          and all("one.su.kernelsu" in text for text in (rtext, r91)),
-          "OneSU Manager package and version checks are present",
-          "OneSU Manager package/version check is missing")
+    # ---- 5b. MainActivity split: shell, deploy, job/log state, resources ----
+    check("RemoteProcess" not in jtext and "IRemoteProcess" not in jtext
+          and "static final class RemoteProcess extends Process" in shtext
+          and "service.newProcess" in shtext,
+          "ShizukuShell owns shell process creation and RemoteProcess",
+          "MainActivity still owns RemoteProcess or ShizukuShell is incomplete")
+    check("JobController.start(" in jtext and "JobController.setListener" in jtext
+          and "JobController.log" in jtext
+          and "JobService.start(app)" in jctext
+          and "onLogsChanged" in jctext and "MAX_LINES" in jctext
+          and "lines.add(line)" in jctext,
+          "JobController owns job state and the process-wide log buffer",
+          "JobController is missing job or log ownership")
+    load_body = java_method_body(jtext, "private void loadProfilesAsync()")
+    check("KernelProfiles.load(getAssets())" in load_body
+          and "new Thread" in load_body and "runOnUiThread" in load_body,
+          "profiles load on a background thread and update the UI on the main thread",
+          "profiles are not loaded on a background thread")
+    check("R.string.job_channel_name" in svtext
+          and "R.string.job_notification_running" in svtext
+          and all(ord(ch) < 128 for ch in svtext),
+          "JobService takes notification strings from resources",
+          "JobService has hard-coded notification strings")
+    check("createConfigurationContext" in sttext and '"zh-TW"' in sttext
+          and "SharedPreferences" in sttext,
+          "Strings resolves resources with the in-app language setting",
+          "Strings does not select resources by the in-app language")
+    en_keys = re.findall(r'<string name="([^"]+)">', en_xml)
+    zh_keys = re.findall(r'<string name="([^"]+)">', zh_xml)
+    check(en_keys and len(en_keys) == len(set(en_keys))
+          and len(zh_keys) == len(set(zh_keys))
+          and set(en_keys) == set(zh_keys),
+          "English and zh-rTW string resources define the same keys",
+          "string resource keys differ between English and zh-rTW")
+    res_refs = set()
+    for text in (jtext, adtext, jctext, shtext, sttext, svtext):
+        res_refs |= set(re.findall(r"R\.string\.(\w+)", text))
+    missing_res = sorted(res_refs - set(en_keys))
+    check(not missing_res,
+          "every referenced string resource exists",
+          "missing string resources: " + ", ".join(missing_res))
+    unused_res = sorted(set(en_keys) - res_refs)
+    check(not unused_res,
+          "every string resource is referenced by app code",
+          "unused string resources: " + ", ".join(unused_res))
+    check("--java" in build_apk_text and "--auto-add-overlay" in build_apk_text
+          and "R.java" in build_apk_text,
+          "build_apk.sh compiles generated R.java and overlays both locales",
+          "build_apk.sh does not compile generated R.java")
+    check("@string/app_name" in mtext,
+          "AndroidManifest labels use @string/app_name",
+          "AndroidManifest does not use @string/app_name")
 
-    removed_pkgs = ("com.resukisu.resukisu", "com.resukisu.resukisu.pr",
-                    "org.bakasu.bakasu")
-    removed_hits = [p for p in removed_pkgs
-                    if p in aliases or p in mtext or p in rtext or p in r91]
-    check(not removed_hits,
-          "BakaSU/ReSukiSU packages are removed from app and scripts",
-          "BakaSU/ReSukiSU packages remain: " + ", ".join(removed_hits))
-    check(all(f not in gp.FLAVORS_98260 and f not in gp.FLAVORS_99491
-              for f in ("ksu", "rsksu")),
-          "KernelSU v3.3.1 and BakaSU/ReSukiSU flavors are removed",
-          "removed manager flavor is still defined")
-    v331_hits = [name for name, text in (("MainActivity.java", jtext),
-                                          ("run.sh", rtext),
-                                          ("run_99491.sh", r91))
-                 if "3.3.1" in text]
-    check(not v331_hits,
-          "KernelSU v3.3.1 version references are removed",
-          "KernelSU v3.3.1 references remain: " + ", ".join(v331_hits))
+    # ---- 5c. Shell runtime helpers, result file and reduced polling ----
+    check("shell_common.sh" in base_assets and "shell_common.sh" in rtext
+          and "shell_common.sh" in r91,
+          "shell_common.sh is deployed and sourced by both runners",
+          "shell_common.sh is not deployed/sourced by both runners")
+    check(all(fn in sctext for fn in ("result_init()", "result_write()",
+                                      "first_pid_of()", "wait_onesu_late_load()",
+                                      "wait_pid_exit()"))
+          and 'echo "result=$1"' in sctext and 'echo "manager=$2"' in sctext
+          and "result_init" in rtext and "result_write" in rtext
+          and "result_init" in r91 and "result_write" in r91,
+          "run.sh and run_99491.sh write key=value result files through shell_common.sh",
+          "shared result helpers are missing from shell_common.sh or the runners")
+    check("wait_onesu_late_load()" in sctext
+          and "wait_onesu_late_load()" not in rtext
+          and 'wait_onesu_late_load "$MGR" "$MGR_PID_BEFORE"' in rtext,
+          "OneSU late-load wait lives in the shared helper and run.sh calls it",
+          "OneSU late-load wait is not shared or not called correctly")
+    check("wait_pid_exit()" in sctext and 'wait_pid_exit "$launcher_pid" 5' in rtext,
+          "run.sh uses the shared bounded launcher-exit wait",
+          "run.sh does not use the shared launcher-exit wait")
+    check("first_pid_of()" in sctext and sctext.count("pidof") == 1
+          and "pidof" not in rtext
+          and 'MGR_PID_BEFORE=$(first_pid_of "$MGR")' in rtext
+          and '_wol_now=$(first_pid_of "$_wol_mgr")' in sctext,
+          "manager pid lookup is shared by run.sh and the OneSU late-load wait",
+          "duplicate or missing manager pid lookup in run.sh/shell_common.sh")
+    marker_issues = []
+    # run.sh keeps one manager= line in run-meta.log (file, not stdout).
+    meta_mgr = len(re.findall(r'(?m)^\s*echo "manager=\$MGR"\s*$', rtext))
+    if meta_mgr != 1:
+        marker_issues.append("run.sh: expected one manager= line for run-meta.log only, got %d" % meta_mgr)
+    if re.search(r'(?m)^\s*(?:echo|log) "manager=\$MGR"\s*$', r91):
+        marker_issues.append("run_99491.sh: manager marker on stdout")
+    for name, text in (("run.sh", rtext), ("run_99491.sh", r91)):
+        if re.search(r'(?m)^\s*echo DONE\s*$', text):
+            marker_issues.append(name + ": DONE marker on stdout")
+    if "PARKED=1" in rtext or "PARKED=1" in r91:
+        marker_issues.append("run.sh/run_99491.sh: PARKED=1 marker on stdout")
+    if not (re.search(r'RUN_RESULT\s*=\s*"result\.env"', jtext)
+            and '"rm -f " + ShizukuShell.shellQuote(resultPath)' in jtext):
+        marker_issues.append("MainActivity.java: does not clear stale result.env")
+    check(not marker_issues,
+          "run scripts write the outcome to result.env, not stdout markers",
+          "; ".join(marker_issues))
+    check("resultField" in jtext and "resultPath" in jtext
+          and '"done".equals(result)' in jtext and '"parked".equals(result)' in jtext
+          and "PARKED=1" not in jtext and "PARKED=1" not in en_xml
+          and "PARKED=1" not in zh_xml,
+          "MainActivity reads outcome/manager from result.env and never shows PARKED=1",
+          "MainActivity misses result.env or shows PARKED=1")
+    check("flush_payload_log" in rtext and "proof_seen" in rtext
+          and "park_seen" in rtext and "last_snap" in rtext
+          and "new_output" in rtext and "sleep 2" in rtext,
+          "run.sh reads only new payload output, snapshots on change/interval and backs off polling",
+          "run.sh still snapshots or polls on every loop")
+
+    check("versionMatches" in mgrtext and "manager_version_ok" in msh
+          and "Managers.versionMatches(flavor, mv, pi.getLongVersionCode())" in jtext
+          and 'manager_version_ok "$FLAVOR" "$MV" "${MGR_VC:-}"' in rtext
+          and 'manager_version_ok "$flavor" "$mv" "${vc:-}"' in r91,
+          "OneSU versionName/versionCode rule runs through Managers.versionMatches and manager_version_ok",
+          "generated OneSU version rule is not used by the app and both scripts")
 
     notice_text = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     check((ROOT / "licenses" / "OneSU-Manager-GPL-3.0.txt").is_file()
@@ -441,11 +754,14 @@ def main():
     if "PAYLOAD_98260" not in rtext or "$PAYLOAD_98260" not in rtext \
             or "PAYLOAD_98260_SHA256" not in rtext:
         missing.append("PAYLOAD_98260")
-    for flavor in gp.FLAVORS_98260:
+    for flavor in flavors:
         key = "KSUD_98260_" + flavor.upper()
-        if key not in rtext or ("$" + key) not in rtext \
-                or (key + "_SHA256") not in rtext:
+        if key not in msh or ("$" + key) not in msh \
+                or (key + "_SHA256") not in msh:
             missing.append(key)
+    if "KSUD_ASSET" not in rtext or "KSUD_SHA" not in rtext \
+            or "manager_load_98260_ksud" not in rtext:
+        missing.append("KSUD_ASSET/KSUD_SHA")
     if "verify_asset_hash" not in rtext:
         missing.append("verify_asset_hash")
     check(not missing,
@@ -461,29 +777,30 @@ def main():
           "deployNames deploys s26u_99491 and run_99491.sh",
           "deployNames misses s26u_99491 or run_99491.sh")
 
-    flavor_m = re.search(r'case "\$MGR_FLAVOR" in(.*?)esac', r91, re.S)
-    flavor_block = flavor_m.group(1) if flavor_m else ""
-    detected = set(re.findall(r'(?<![A-Za-z_])flavor=(\w+)', r91))
     map_issues = []
-    for flavor in gp.FLAVORS_99491:
+    if 'MGR_FLAVOR="$flavor"' not in r91 \
+            or 'flavor=$(manager_flavor_for_pkg "$p")' not in r91:
+        map_issues.append("run_99491.sh does not detect flavors through manager_flavor_for_pkg")
+    for flavor in flavors:
         key = "MODULE_99491_" + flavor.upper()
-        if re.search(r"\b%s\)\s*MODULE_REL=\"\$%s\""
-                     % (re.escape(flavor), key), flavor_block) is None:
+        if ('%s) MODULE_REL="$%s" ;;' % (flavor, key)) not in msh:
             map_issues.append("no MODULE_REL mapping for " + flavor)
-        if flavor not in detected:
-            map_issues.append("flavor never selected: " + flavor)
+        if ("echo %s ;;" % flavor) not in msh:
+            map_issues.append("flavor never mapped: " + flavor)
     check(not map_issues,
-          "run_99491.sh maps and detects every supported flavor",
+          "run_99491.sh detects every flavor and managers.sh maps its module",
           "; ".join(map_issues))
 
     asset_issues = []
     for key in ("PROFILE_99491", "SYMS_99491") + tuple(
-            "MODULE_99491_" + f.upper() for f in gp.FLAVORS_99491):
-        if ('check_required_asset "$%s" "$%s_SHA256"' % (key, key)) not in r91:
+            "MODULE_99491_" + f.upper() for f in flavors):
+        if ('check_required_asset "$%s" "$%s_SHA256"' % (key, key)) not in msh:
             asset_issues.append(key)
+    if "manager_check_99491_assets" not in r91:
+        asset_issues.append("run_99491.sh call")
     check(not asset_issues,
-          "run_99491.sh checks existence and hash of profile, syms and modules",
-          "run_99491.sh missing asset checks: " + ", ".join(asset_issues))
+          "run_99491.sh checks profile, syms and module hashes through manager_check_99491_assets",
+          "run_99491.sh missing 99491 asset checks: " + ", ".join(asset_issues))
     unset_line = next((line for line in r91.splitlines()
                        if line.strip().startswith("unset ")), "")
     check(all(k in unset_line for k in ("CVE99491_MODULE", "CVE99491_PROFILE",
@@ -493,9 +810,8 @@ def main():
 
     build_text = BUILD_KSU.read_text(encoding="utf-8")
     check(all(s in build_text for s in ("--profile", "--register",
-                                        "gen_profiles.py"))
-          and "MODULE_SHA256" not in build_text,
-          "build_ksu.sh uses profiles/assets.json and does not update the C whitelist",
+                                        "gen_profiles.py")),
+          "build_ksu.sh uses profiles/assets.json",
           "build_ksu.sh not updated for profiles/assets.json")
     check("onesu_module_check.py" in build_text
           and all(s in build_text for s in (
@@ -506,10 +822,12 @@ def main():
               "KSU_GIT_VERSION_VALID=1")),
           "build_ksu.sh enforces OneSU version 32778 and official certificate",
           "build_ksu.sh misses OneSU version/certificate enforcement")
-    check("gen_profiles" in UPDATE_SYMS.read_text(encoding="utf-8")
-          and "ko_syms_asset" in UPDATE_SYMS.read_text(encoding="utf-8"),
-          "update_ko_syms.py resolves its target from the 99491 profile",
-          "update_ko_syms.py not updated for profiles")
+    usyms_text = UPDATE_SYMS.read_text(encoding="utf-8")
+    check("gen_profiles" in usyms_text and "ko_syms_asset" in usyms_text
+          and "symbols_path_for" in usyms_text
+          and 'model["flavors"]' in usyms_text,
+          "update_ko_syms.py maps each 99491 profile to its own symbols file",
+          "update_ko_syms.py not updated for per-profile symbols")
 
     # ---- 7. 99491 whitelist and binary ----
     endgame = poc_dir / "src" / "endgame_s26u.c"
@@ -519,7 +837,7 @@ def main():
         exp = profile["exploits"].get("99491")
         if not exp:
             continue
-        for flavor in gp.FLAVORS_99491:
+        for flavor in flavors:
             a = assets[exp["modules"][flavor]]
             module_hashes.append((flavor, a["path"], a["sha256"]))
 
@@ -538,10 +856,6 @@ def main():
             check(not releases_in_pmh,
                   "profile_modules.h lists every 99491 profile release",
                   "profile_modules.h misses releases: " + ", ".join(releases_in_pmh))
-            old_present = [h[:12] for h in OLD_MODULE_HASHES if h in pmh]
-            check(not old_present,
-                  "profile_modules.h removed old hard-coded hashes",
-                  "profile_modules.h still has old hashes: " + ", ".join(old_present))
         else:
             fail("profile_modules.h is missing: " + str(profile_modules))
         if endgame.is_file():
@@ -551,9 +865,6 @@ def main():
                   and "cve99491_profile_allows_module" in etext,
                   "endgame_s26u.c queries the generated profile tables",
                   "endgame_s26u.c does not include/use profile_modules.h")
-            check("MODULE_SHA256" not in etext and "KREL_S26U_DEFAULT" not in etext,
-                  "endgame_s26u.c has no hard-coded module hashes or default release",
-                  "endgame_s26u.c still has hard-coded hashes/default release")
             allow_pos = etext.find("cve99491_profile_allows_module")
             load_pos = etext.find("SYS_finit_module")
             check(allow_pos >= 0 and load_pos >= 0 and allow_pos < load_pos,
@@ -569,12 +880,64 @@ def main():
               "s26u_99491 contains every profile module hash",
               "s26u_99491 misses module hashes (rebuild needed): "
               + ", ".join(missing))
-        old_found = [h[:12] for h in OLD_MODULE_HASHES if h.encode() in blob]
-        check(not old_found,
-              "s26u_99491 removed old module hashes",
-              "s26u_99491 still contains old hashes: " + ", ".join(old_found))
     else:
         fail("missing s26u_99491 binary")
+
+    # ---- 7b. 98260 payload offsets version and per-kernel symbol maps ----
+    for profile in profiles:
+        pid = profile["id"]
+        exp = profile["exploits"].get("98260")
+        if not exp:
+            continue
+        expected = gp.payload_offsets_sha256(
+            profile["core"]["kernel"]["release"], exp["offsets"], exp["struct"])
+        check(exp.get("payload_offsets_sha256") == expected,
+              "98260 payload offsets hash matches offsets/struct (%s)" % pid,
+              "98260 payload_offsets_sha256 is stale (%s): run "
+              "gen_profiles.py --print-payload-offsets-sha %s" % (pid, pid))
+    for profile in profiles:
+        exp = profile["exploits"].get("99491")
+        if not exp:
+            continue
+        pid = profile["id"]
+        spath = REPO_POC / "symbols" / (pid + ".json")
+        if not spath.is_file():
+            fail("missing per-kernel symbols file: poc/99491/symbols/%s.json" % pid)
+            continue
+        try:
+            sdata = json.loads(spath.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            fail("bad symbols file poc/99491/symbols/%s.json: %s" % (pid, exc))
+            continue
+        syms = sdata.get("symbols") if isinstance(sdata, dict) else None
+        problems = []
+        if not isinstance(syms, list) or not syms:
+            problems.append("no symbols array")
+        else:
+            for item in syms:
+                if not isinstance(item, dict):
+                    problems.append("non-object entry")
+                    break
+                name = item.get("name")
+                addr = item.get("address")
+                if not isinstance(name, str) or not name:
+                    problems.append("bad symbol name")
+                    break
+                if not isinstance(addr, str) or not re.fullmatch(r"0x[0-9a-f]+", addr):
+                    problems.append("bad address for %s" % name)
+                    break
+        check(not problems,
+              "per-kernel symbols file is valid (%s, %d entries)"
+              % (pid, len(syms) if isinstance(syms, list) else 0),
+              "poc/99491/symbols/%s.json invalid: %s"
+              % (pid, "; ".join(problems)))
+    proc = subprocess.run(
+        [sys.executable, str(UPDATE_SYMS), "--check"],
+        cwd=str(ROOT), capture_output=True, text=True)
+    check(proc.returncode == 0,
+          "update_ko_syms.py --check passes with per-kernel symbol maps",
+          "update_ko_syms.py --check failed: "
+          + (proc.stderr.strip() or proc.stdout.strip()))
 
     # ---- 8. 99491 profile and ko-syms table ----
     for profile in profiles:
@@ -622,7 +985,7 @@ def main():
               % (declared_count, len(entries), pid))
         table = set(names)
         needed = set()
-        for flavor in gp.FLAVORS_99491:
+        for flavor in flavors:
             mod = ASSETS / assets[exp["modules"][flavor]]["path"]
             needed |= elf_undef_symbols(mod)
         needed.add("init_cred")
@@ -638,11 +1001,11 @@ def main():
 
     # ---- 10. APK contents and README SHA-256 ----
     if not args.skip_apk:
-        if not APK.is_file():
-            fail("missing APK: " + str(APK))
+        if not apk.is_file():
+            fail("missing APK: " + str(apk))
         else:
-            digest = sha256(APK)
-            with zipfile.ZipFile(APK) as z:
+            digest = sha256(apk)
+            with zipfile.ZipFile(apk) as z:
                 names_in_apk = set(z.namelist())
                 mismatched = []
                 missing_in_apk = []

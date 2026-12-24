@@ -35,25 +35,13 @@ Kernel offsets derived from `boot.img`:
 
 ## APK
 
-Signed APK: `dist/RootMyGalaxy-S25-v2.1.1.apk` (included in this repository)
+Signed APK: `RootMyGalaxy-S25-v2.1.1.apk`, attached to
+[GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases).
+Release APKs are not committed to git.
 
-SHA-256: `ee45a7a1175788100ec8c0696433978b849f502cce5c527706ce50410a4bd5d5`
+SHA-256: `3d1018b507422088d32369ef37df814e091fa42942625df6162e1075c8a89b60`
 
-> Note: this v2.1.1 build includes fixes for OneSU Manager support: both
-> OneSU modules report version `32778-6` (not `16-6`), use the official
-> OneSU Manager v1.0 certificate, the 98260 and 99491 manager menus match,
-> OneSU `late-load` no longer runs duplicate stages, 98260 waits for OneSU
-> `late-load` to finish and restart the manager before opening it (avoiding a
-> manager/late-load race that could crash or reboot the device), and 98260
-> retries marker page reclamation. CVE-2026-99491 now checks an already-live
-> `kernelsu` module, verifies or updates `ksu_manager_appid`, records
-> flavor/manager/appid/module SHA-256 in the stage marker, and reports
-> `FAIL=reboot_required` instead of a false success when the live module is
-> incompatible. The KernelSU v3.3.2 Samsung module now has a kprobe fallback
-> for `selinux_inode_setxattr`: when the Samsung kernel refuses
-> `ksu_lsm_hook()`, the module intercepts the handler with a kprobe so
-> "hide SELinux modifications" no longer returns `-38`. These changes and
-> this rebuilt APK have not been tested on a real device yet.
+Release notes and device-test status: [`CHANGELOG.md`](CHANGELOG.md).
 
 - Package: `com.shunyung.rootmygalaxy.s25`
 - App name: `Root My Galaxy` (version 2.1.1)
@@ -133,14 +121,15 @@ flavors still requires a reboot. After a successful OneSU `late-load`,
 module mounts, or module `service.sh` scripts, because OneSU already runs
 those stages and the duplicate runs could freeze the device. After the OneSU
 module becomes visible, the 98260 `run.sh` waits for OneSU `late-load` to
-restart the manager and for the new pid to settle before it prints `DONE`
-and lets the app open the manager, so manager startup does not overlap the
-final late-load restart. The 98260 SamTimer payload now retries marker page
-reclamation up to three times on the same candidate after a burst miss. If
-the payload fails and parks a zombie before loading the module (for example
-`marker pfn verify failed`), `run.sh` now prints `PARKED=1` and
-`FAIL=parked_zombie` immediately instead of waiting 600s, and requires a
-reboot before another attempt. An earlier build was device-tested
+restart the manager and for the new pid to settle before it writes
+`result=done` to `result.env` and lets the app open the manager, so manager
+startup does not overlap the final late-load restart. The 98260 SamTimer
+payload now retries marker page reclamation up to three times on the same
+candidate after a burst miss. If the payload fails and parks a zombie before
+loading the module (for example `marker pfn verify failed`), `run.sh` now
+writes `result=parked` to `result.env` and prints `FAIL=parked_zombie`
+immediately instead of waiting 600s, and requires a reboot before another
+attempt. An earlier build was device-tested
 with KernelSU v3.3.2 on both exploits (CVE-2026-98260 and CVE-2026-99491).
 The OneSU Manager support, the fixes above (including the KernelSU v3.3.2
 `selinux_inode_setxattr` kprobe fallback), the removal of KernelSU v3.3.1
@@ -179,28 +168,46 @@ and refuses to run if no profile matches. The UI and About screen show
 confirmation dialog first). Asset paths and SHA-256 values exist only in
 `assets.json`; profiles refer to asset IDs. After editing profiles, run
 `python scripts/gen_profiles.py` to regenerate `src/kernel_profile.h`, the
-`.env` files and `poc/99491/src/profile_modules.h`;
+`.env` files, `poc/99491/src/profile_modules.h`, `Managers.java`, `managers.sh`
+and `profile_env.sh`;
 `python scripts/check_consistency.py` checks profiles, generated files,
 scripts and the APK. To add a kernel version, see
 [`docs/system-update.md`](docs/system-update.md).
 
 ## Build from source
 
+The version is defined once in `VERSION`: line 1 is versionName, line 2 is
+versionCode. `scripts/sync_version.py` updates `app/AndroidManifest.xml` and
+generates `app/src/com/shunyung/rootmygalaxy/AppVersion.java`; run it after
+editing `VERSION`.
+
 On Windows Git Bash:
 
 ```bash
-bash build_apk.sh
+bash scripts/release_apk.sh
 ```
 
-Output: `dist/RootMyGalaxy-S25-v2.1.1.apk`
+This syncs the version, runs `build_apk.sh`, updates the README SHA-256 lines
+and runs the full consistency checks. `bash build_apk.sh` alone checks that
+the version files are in sync and builds the APK.
 
-To rebuild only the compiled 99491 binary (`app/assets/s26u_99491`):
+Output: `dist/RootMyGalaxy-S25-v<versionName>.apk` (currently
+`dist/RootMyGalaxy-S25-v2.1.1.apk`)
 
-```bash
-bash scripts/rebuild_s26u.sh
-```
+`build_apk.sh` rebuilds the 99491 binary with `scripts/rebuild_s26u.sh` and
+replaces `app/assets/s26u_99491` only when the rebuilt file differs.
+`ko_patch.c` defines `ko_patch_cli()` under `-DKO_PATCH_NO_MAIN`, so the
+script does not rewrite `main` with sed. The script uses the in-repo
+`poc/99491/src/` and `app/native/ko_patch.c` sources and needs Android NDK
+29.0.14206865.
 
-The script uses the in-repo `poc/99491/src/` and `app/native/ko_patch.c` sources and needs Android NDK 29.0.14206865.
+CI (`.github/workflows/ci.yml`) runs `sh -n` on `app/assets/*.sh` and
+`python scripts/check_consistency.py --skip-apk`.
+
+Repository artifacts: release APKs are attached to GitHub Releases, not
+committed. The 99491 kernel symbol map
+`poc/99491/symbols/S9380ZHSFDZL1.json` stays in git (not LFS) so offline
+builds and checks need no LFS client.
 
 Requirements:
 

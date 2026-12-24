@@ -35,21 +35,13 @@ android15-6.6 模組（OneSU Manager、KernelSU v3.3.2 或 KernelSU-Next）。
 
 ## APK
 
-已簽章 APK：`dist/RootMyGalaxy-S25-v2.1.1.apk`（已包含在本倉庫）
+已簽章 APK：`RootMyGalaxy-S25-v2.1.1.apk`，放在
+[GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases)，
+不提交到 git。
 
-SHA-256：`ee45a7a1175788100ec8c0696433978b849f502cce5c527706ce50410a4bd5d5`
+SHA-256：`3d1018b507422088d32369ef37df814e091fa42942625df6162e1075c8a89b60`
 
-> 注意：本 v2.1.1 建置包含 OneSU Manager 支援修正：兩個 OneSU 模組版本為
-> `32778-6`（不是 `16-6`）、使用官方 OneSU Manager v1.0 憑證、98260 與
-> 99491 管理器選單一致、OneSU `late-load` 成功後不再重跑重複階段、98260
-> 取得 OneSU Root 後會等 `late-load` 完成並重啟管理器後才開啟管理器（避免
-> 管理器啟動與 late-load 重疊造成當機重啟），以及 98260 marker page 重試。CVE-2026-99491 會檢查已載入的 `kernelsu` 模組、
-> 驗證或更新 `ksu_manager_appid`，並在 stage marker 記錄 flavor／管理器／
-> appid／模組 SHA-256；live 模組不相容時會回報 `FAIL=reboot_required`，
-> 不再誤報成功。KernelSU v3.3.2 的 Samsung 模組另補上
-> `selinux_inode_setxattr` 的 kprobe 備援：Samsung 核心拒絕
-> `ksu_lsm_hook()` 時改以 kprobe 攔截，讓「隱藏 SELinux 修改」不再回傳
-> `-38`。上述修正與本次重建的 APK 尚未實機測試。
+版本說明與實機測試狀態：[`CHANGELOG.md`](CHANGELOG.md)。
 
 - 套件：`com.shunyung.rootmygalaxy.s25`
 - 應用程式名稱：`Root My Galaxy`（版本 2.1.1）
@@ -119,11 +111,11 @@ Enforcing SELinux。KernelSU v3.3.2 的 Samsung 模組另在 `ksu_lsm_hook()`
 `ksud post-fs-data`、`services`、`boot-completed`、模組掛載或模組
 `service.sh`，因為 OneSU 已執行這些階段，重複執行可能造成裝置凍結。
 98260 的 `run.sh` 在 OneSU 模組出現後，會先等待 OneSU `late-load` 重啟管理器且
-新 pid 穩定，才回報 `DONE` 讓 App 開啟管理器；避免管理器在 `late-load` 尚未
-套用完階段時啟動而當機或重啟。98260 SamTimer payload 在 marker 候選頁 burst miss 時會對同一候選頁最多重試
+新 pid 穩定，才在 `result.env` 寫入 `result=done` 讓 App 開啟管理器；避免管理器
+在 `late-load` 尚未套用完階段時啟動而當機或重啟。98260 SamTimer payload 在 marker 候選頁 burst miss 時會對同一候選頁最多重試
 3 次；若 payload 在模組載入前失敗並保留 zombie（例如 `marker pfn verify failed`），
-`run.sh` 會立即輸出 `PARKED=1` 與 `FAIL=parked_zombie`，不再等待 600 秒，
-並要求重新開機後再試。較早版本曾以 KernelSU v3.3.2 在實機測試 CVE-2026-98260 和
+`run.sh` 會立即在 `result.env` 寫入 `result=parked` 並輸出 `FAIL=parked_zombie`，
+不再等待 600 秒，並要求重新開機後再試。較早版本曾以 KernelSU v3.3.2 在實機測試 CVE-2026-98260 和
 CVE-2026-99491 兩個漏洞；OneSU Manager 支援、上述修正（含 KernelSU v3.3.2 的
 `selinux_inode_setxattr` kprobe 備援）、移除 KernelSU v3.3.1 與 BakaSU／ReSukiSU
 支援，以及本次重建的 v2.1.1 APK 尚未實機測試，其他 99491 管理器配對也尚未
@@ -152,27 +144,40 @@ CVE-2026-99491 兩個漏洞；OneSU Manager 支援、上述修正（含 KernelSU
 `display_name` 與各漏洞的 `verified` 狀態（`verified=false` 時會先顯示確認
 對話框）。資產路徑與 SHA-256 只寫在 `assets.json`，設定檔只引用資產 ID。
 改完設定檔後執行 `python scripts/gen_profiles.py` 重新產生
-`src/kernel_profile.h`、`.env` 與 `poc/99491/src/profile_modules.h`；
+`src/kernel_profile.h`、`.env`、`poc/99491/src/profile_modules.h`、
+`Managers.java`、`managers.sh` 與 `profile_env.sh`；
 `python scripts/check_consistency.py` 會檢查設定檔、產生檔、腳本與 APK。
 新增核心版本請見 [`docs/system-update.zh-TW.md`](docs/system-update.zh-TW.md)。
 
 ## 從原始碼建置
 
+版本號只寫在 `VERSION`：第 1 行是 versionName，第 2 行是 versionCode。
+改完 `VERSION` 後執行 `scripts/sync_version.py`，會更新
+`app/AndroidManifest.xml` 並產生 `app/src/com/shunyung/rootmygalaxy/AppVersion.java`。
+
 在 Windows Git Bash 執行：
 
 ```bash
-bash build_apk.sh
+bash scripts/release_apk.sh
 ```
 
-輸出：`dist/RootMyGalaxy-S25-v2.1.1.apk`
+這會同步版本、執行 `build_apk.sh`、更新 README 的 SHA-256 並跑完整一致性檢查。
+只執行 `bash build_apk.sh` 會先檢查版本檔是否同步，再建置 APK。
 
-只重建 99491 編譯檔（`app/assets/s26u_99491`）：
+輸出：`dist/RootMyGalaxy-S25-v<versionName>.apk`（目前為
+`dist/RootMyGalaxy-S25-v2.1.1.apk`）
 
-```bash
-bash scripts/rebuild_s26u.sh
-```
+`build_apk.sh` 會用 `scripts/rebuild_s26u.sh` 重建 99491 執行檔，且只在重建
+結果不同時取代 `app/assets/s26u_99491`。`ko_patch.c` 在 `-DKO_PATCH_NO_MAIN`
+時定義 `ko_patch_cli()`，腳本不再用 sed 改 `main`。腳本使用 repo 內的
+`poc/99491/src/` 與 `app/native/ko_patch.c`，需要 Android NDK 29.0.14206865。
 
-腳本使用 repo 內的 `poc/99491/src/` 與 `app/native/ko_patch.c`，需要 Android NDK 29.0.14206865。
+CI（`.github/workflows/ci.yml`）會對 `app/assets/*.sh` 跑 `sh -n`，並執行
+`python scripts/check_consistency.py --skip-apk`。
+
+倉庫資產：release APK 放 GitHub Releases，不進 git。99491 核心符號表
+`poc/99491/symbols/S9380ZHSFDZL1.json` 保留在 git（不改 LFS），離線建置與
+檢查不需要 LFS。
 
 需求：
 

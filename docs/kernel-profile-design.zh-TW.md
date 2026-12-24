@@ -27,7 +27,7 @@
 
 | 位置 | 內容 |
 |---|---|
-| `app/src/.../MainActivity.java` | `TARGET_KERNEL`、`deployNames()` 裡的 profile、模組與 `ksud` 檔名 |
+| `app/src/.../AssetDeployer.java` | `deployNames()` 裡的 profile、模組與 `ksud` 檔名（由 `MainActivity.java` 移出） |
 | `app/AndroidManifest.xml` | `x_kernel_profile` meta-data 的核心版本 |
 | `app/assets/run.sh` | `ksud-*-pa3q-S9380ZHSFDZL1-kdp` 檔名、payload 檔名 |
 | `app/assets/run_99491.sh` | `99491-profiles/S9380ZHSFDZL1.*`、模組檔名與 flavor 對應 |
@@ -177,6 +177,7 @@ app/assets/profiles/
   "exploit": "98260",
   "verified": true,
   "payload": "payload_98260_s9380zhsfdzl1",
+  "payload_offsets_sha256": "bfb599175a340527a5b8e12e18d98c74c2daa035744912cf8cf58335cd1eb46b",
   "ksud": {
     "onesu": "ksud_onesu_s9380zhsfdzl1",
     "ksu332": "ksud_ksu332_s9380zhsfdzl1",
@@ -236,8 +237,12 @@ app/assets/profiles/
 - `verified`：是否曾在實機驗證。`false` 時 UI 要標示未驗證。
 - `payload`、`ksud`、`profile_asset`、`ko_syms_asset`、`modules` 的值都是資產 ID，
   不是路徑；`kind` 必須符合欄位用途。
+- `payload_offsets_sha256`（98260 必填）：payload 對應的 offsets 版本，等於
+  `release` 與這份 `offsets`、`struct` 的標準雜湊；可由
+  `scripts/gen_profiles.py --print-payload-offsets-sha <ID>` 取得。改 offsets
+  或 struct 後必須同步更新並重建 payload。
 - `ksud` 的鍵必須是目前支援的 98260 flavor；`modules` 的鍵必須和
-  `FLAVORS_99491` 的非 auto flavor 完全相同。
+  `Managers.FLAVORS`（`managers.json`）的 flavor 完全相同。
 - 不同設定檔可以引用同一個資產 ID（例如共用模組），但不可各自寫不同路徑。
 
 ## 4. 產生物與執行期流程
@@ -384,10 +389,13 @@ C 程式不方便解析 JSON，因此用腳本從設定檔產生 C header 和 sh
 - 所有位移和位址：必須是合法的十六進位字串（`0x` 開頭），且不放寬格式。
 - `ksud`：每個鍵必須是目前支援的 98260 flavor，值必須是存在的 `ksud` 類
   資產 ID，不可空白。
+- `payload_offsets_sha256`（98260 必填）：64 位小寫十六進位，且等於
+  `release`、`offsets`、`struct` 的標準雜湊；可由
+  `scripts/gen_profiles.py --print-payload-offsets-sha <ID>` 重新計算。
 - `offsets` 與 `struct`：欄位要齊全，數值不可為 0（trace ID 欄位除外，
   0 代表執行時探測）。
-- `modules`：鍵必須和 `FLAVORS_99491` 的非 auto flavor 完全相同，
-  不可多、不可少，每個值必須是 `module` 類資產 ID，且不可重複。
+- `modules`：鍵必須和 `Managers.FLAVORS`（`managers.json`）的 flavor 完全
+  相同，不可多、不可少，每個值必須是 `module` 類資產 ID，且不可重複。
 - 所有 `sha256`：必須是 64 個小寫十六進位字元，且不得為空。
 - 設定檔只能在 APK 簽章範圍內產生和使用；不接受使用者、shell 或外部檔案
   提供替代設定檔。
@@ -465,5 +473,5 @@ App 與 `gen_profiles.py` 要共用同一份規則。若其中一方新增欄位
   `gen_profiles.py --check` 抓到。
 - `assets.json` 是路徑的唯一來源；若之後把資產搬到 `profiles/<id>/` 下，
   只需改 `assets.json` 的 `path` 並跑檢查，不要改設定檔。
-- 這份設計不處理管理員版本表；那部分仍由 `MainActivity`、
-  `run.sh`、`run_99491.sh` 維護。
+- 這份設計不處理管理員版本表；那部分由 `app/assets/profiles/managers.json`
+  產生到 `Managers.java` 與 `managers.sh`。
