@@ -13,10 +13,23 @@ not committed to git.
   `scripts/rebuild_s26u.sh` and replaces `app/assets/s26u_99491` only when it
   differs. `ko_patch.c` uses `#ifdef KO_PATCH_NO_MAIN`; the script no longer
   rewrites `main` with sed.
+- Build scripts share `scripts/android_env.sh` for SDK, build-tools,
+  platform and NDK detection and pinned versions.
 - `scripts/release_apk.sh` syncs the version, builds the APK, updates the
   README SHA-256 lines and runs the full consistency checks.
-- GitHub Actions (`.github/workflows/ci.yml`) runs `sh -n` on the app shell
-  scripts and `check_consistency.py --skip-apk`.
+- GitHub Actions (`.github/workflows/ci.yml`) runs `sh -n` on all shell
+  scripts, Python syntax checks, `sync_version.py --check`,
+  `gen_profiles.py --check`, `tests/shell_flows.sh` and
+  `check_consistency.py --skip-apk`.
+- `tests/shell_flows.sh` uses fake Android commands to test missing profile,
+  kernel mismatch, unsupported manager version, parked marker, late-load
+  success and timeout, 98260 timer holder `reboot_required` and 99491 live
+  module `reboot_required` branches on Linux CI.
+- The app persists the last run log and result across restarts. Root or
+  clean failures build a diagnostics report (kernel release, installed
+  manager versions, module and SELinux state, log tails), mask sensitive
+  values, and offer copy or share; the same report is available from the
+  Diagnostics button.
 - `check_consistency.py` keeps current invariant checks and drops old
   migration history checks.
 - Release APKs are attached to GitHub Releases and removed from git tracking.

@@ -14,8 +14,16 @@ jobs:
           python-version: "3.x"
       - name: Shell syntax
         run: |
-          for f in app/assets/*.sh; do
+          for f in app/assets/*.sh build_apk.sh scripts/*.sh; do
             sh -n "$f"
           done
+      - name: Python syntax
+        run: python -m py_compile pack_apk.py scripts/*.py
+      - name: Version files
+        run: python scripts/sync_version.py --check
+      - name: Generated profiles
+        run: python scripts/gen_profiles.py --check
+      - name: Shell flow tests
+        run: bash tests/shell_flows.sh
       - name: Consistency checks
         run: python scripts/check_consistency.py --skip-apk

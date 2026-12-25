@@ -39,7 +39,7 @@ Signed APK: `RootMyGalaxy-S25-v2.1.1.apk`, attached to
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases).
 Release APKs are not committed to git.
 
-SHA-256: `3d1018b507422088d32369ef37df814e091fa42942625df6162e1075c8a89b60`
+SHA-256: `c4acf243d8228caaad7a9c5a052ba208a9944c6fa79d17f7a624d817af8ad031`
 
 Release notes and device-test status: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -49,7 +49,9 @@ Release notes and device-test status: [`CHANGELOG.md`](CHANGELOG.md).
   top-right corner
 - UI: dark interface with status card, separate root status and Shizuku
   status, exploit selector, SU manager selector, primary action button, and
-  live log
+  live log; the last run result/log persists across app restarts, and
+  failures offer redacted diagnostics (kernel, manager, module, SELinux and
+  log tails) to copy or share
 - After root succeeds, the selected SU manager opens automatically
 
 ## SU manager support
@@ -199,9 +201,12 @@ replaces `app/assets/s26u_99491` only when the rebuilt file differs.
 `ko_patch.c` defines `ko_patch_cli()` under `-DKO_PATCH_NO_MAIN`, so the
 script does not rewrite `main` with sed. The script uses the in-repo
 `poc/99491/src/` and `app/native/ko_patch.c` sources and needs Android NDK
-29.0.14206865.
+(default 29.0.14206865; see `scripts/android_env.sh`).
 
-CI (`.github/workflows/ci.yml`) runs `sh -n` on `app/assets/*.sh` and
+CI (`.github/workflows/ci.yml`) runs `sh -n` on `app/assets/*.sh`,
+`build_apk.sh` and `scripts/*.sh`, `python -m py_compile` on the Python
+files, `sync_version.py --check`, `gen_profiles.py --check`,
+`bash tests/shell_flows.sh` (fake Android command flow tests) and
 `python scripts/check_consistency.py --skip-apk`.
 
 Repository artifacts: release APKs are attached to GitHub Releases, not
@@ -213,13 +218,17 @@ Requirements:
 
 - JDK 17
 - Android SDK with build-tools 37.0.0 and platform `android-37.0`
-- Android NDK 29.0.14206865
+  (defaults in `scripts/android_env.sh`)
+- Android NDK 29.0.14206865 (default in `scripts/android_env.sh`)
 - Python 3
 - Shizuku API jars in `deps/libs/` (included)
 
-Set `SDK` or `ANDROID_NDK_HOME` if your SDK/NDK are not in the default
-locations. The build script creates a local signing key at
-`.build/shunyung.keystore` if one does not exist.
+The build scripts share `scripts/android_env.sh` for SDK, build-tools,
+platform and NDK paths. Set `SDK`, `BUILD_TOOLS`, `ANDROID_JAR` or
+`ANDROID_NDK_HOME` to override paths, or set
+`ANDROID_BUILD_TOOLS_VERSION`, `ANDROID_PLATFORM_VERSION` or
+`ANDROID_NDK_VERSION` to use other pinned versions. The build script creates
+a local signing key at `.build/shunyung.keystore` if one does not exist.
 
 ## Notes
 

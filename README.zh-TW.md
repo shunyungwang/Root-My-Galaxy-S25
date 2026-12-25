@@ -39,14 +39,14 @@ android15-6.6 模組（OneSU Manager、KernelSU v3.3.2 或 KernelSU-Next）。
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases)，
 不提交到 git。
 
-SHA-256：`3d1018b507422088d32369ef37df814e091fa42942625df6162e1075c8a89b60`
+SHA-256：`c4acf243d8228caaad7a9c5a052ba208a9944c6fa79d17f7a624d817af8ad031`
 
 版本說明與實機測試狀態：[`CHANGELOG.md`](CHANGELOG.md)。
 
 - 套件：`com.shunyung.rootmygalaxy.s25`
 - 應用程式名稱：`Root My Galaxy`（版本 2.1.1）
 - 介面語言：預設英文，右上角可切換繁體中文
-- 介面：深色系，含狀態卡、分開的 Root 狀態與 Shizuku 狀態、漏洞選單、SU 管理器選單、主要按鈕與執行日誌
+- 介面：深色系，含狀態卡、分開的 Root 狀態與 Shizuku 狀態、漏洞選單、SU 管理器選單、主要按鈕與執行日誌；上次執行結果與日誌在重開 App 後仍保留，失敗時可產生已遮罩敏感資料的診斷包（核心、管理器、模組、SELinux 與日誌尾段）並複製或分享
 - Root 成功後自動開啟所選的 SU 管理器
 
 ## SU 管理器支援
@@ -170,10 +170,13 @@ bash scripts/release_apk.sh
 `build_apk.sh` 會用 `scripts/rebuild_s26u.sh` 重建 99491 執行檔，且只在重建
 結果不同時取代 `app/assets/s26u_99491`。`ko_patch.c` 在 `-DKO_PATCH_NO_MAIN`
 時定義 `ko_patch_cli()`，腳本不再用 sed 改 `main`。腳本使用 repo 內的
-`poc/99491/src/` 與 `app/native/ko_patch.c`，需要 Android NDK 29.0.14206865。
+`poc/99491/src/` 與 `app/native/ko_patch.c`，需要 Android NDK（預設
+29.0.14206865，見 `scripts/android_env.sh`）。
 
-CI（`.github/workflows/ci.yml`）會對 `app/assets/*.sh` 跑 `sh -n`，並執行
-`python scripts/check_consistency.py --skip-apk`。
+CI（`.github/workflows/ci.yml`）會對 `app/assets/*.sh`、`build_apk.sh` 與
+`scripts/*.sh` 跑 `sh -n`，用 `python -m py_compile` 檢查 Python 語法，執行
+`sync_version.py --check`、`gen_profiles.py --check`、`bash tests/shell_flows.sh`
+（假 Android 命令流程測試），並執行 `python scripts/check_consistency.py --skip-apk`。
 
 倉庫資產：release APK 放 GitHub Releases，不進 git。99491 核心符號表
 `poc/99491/symbols/S9380ZHSFDZL1.json` 保留在 git（不改 LFS），離線建置與
@@ -182,13 +185,17 @@ CI（`.github/workflows/ci.yml`）會對 `app/assets/*.sh` 跑 `sh -n`，並執�
 需求：
 
 - JDK 17
-- Android SDK（build-tools 37.0.0、platform `android-37.0`）
-- Android NDK 29.0.14206865
+- Android SDK（build-tools 37.0.0、platform `android-37.0`，預設值見
+  `scripts/android_env.sh`）
+- Android NDK 29.0.14206865（預設值見 `scripts/android_env.sh`）
 - Python 3
 - `deps/libs/` 內的 Shizuku API jars（已隨專案提供）
 
-若 SDK／NDK 不在預設位置，請設定 `SDK` 或 `ANDROID_NDK_HOME`。建置腳本
-會在 `.build/shunyung.keystore` 不存在時自動產生本機簽章金鑰。
+建置腳本共用 `scripts/android_env.sh` 偵測 SDK、build-tools、platform 與
+NDK 路徑。可用 `SDK`、`BUILD_TOOLS`、`ANDROID_JAR` 或 `ANDROID_NDK_HOME`
+覆寫路徑，或用 `ANDROID_BUILD_TOOLS_VERSION`、`ANDROID_PLATFORM_VERSION`、
+`ANDROID_NDK_VERSION` 改版本。建置腳本會在 `.build/shunyung.keystore`
+不存在時自動產生本機簽章金鑰。
 
 ## 注意事項
 

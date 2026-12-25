@@ -35,6 +35,8 @@ MAIN = JAVA_DIR / "MainActivity.java"
 PROFILES_JAVA = JAVA_DIR / "KernelProfiles.java"
 ASSET_DEPLOYER = JAVA_DIR / "AssetDeployer.java"
 JOB_CONTROLLER = JAVA_DIR / "JobController.java"
+RUN_HISTORY = JAVA_DIR / "RunHistory.java"
+DIAGNOSTICS = JAVA_DIR / "Diagnostics.java"
 SHIZUKU_SHELL = JAVA_DIR / "ShizukuShell.java"
 STRINGS_JAVA = JAVA_DIR / "Strings.java"
 JOB_SERVICE = JAVA_DIR / "JobService.java"
@@ -55,6 +57,9 @@ RMG_VERSION = ROOT / "scripts" / "rmg_version.py"
 RELEASE_APK = ROOT / "scripts" / "release_apk.sh"
 SYNC_APK_SHA = ROOT / "scripts" / "sync_apk_sha.py"
 REBUILD_S26U = ROOT / "scripts" / "rebuild_s26u.sh"
+ANDROID_ENV = ROOT / "scripts" / "android_env.sh"
+BUILD_NATIVE = ROOT / "app" / "native" / "build_native.sh"
+SHELL_TESTS = ROOT / "tests" / "shell_flows.sh"
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 KO_PATCH = ROOT / "app" / "native" / "ko_patch.c"
 CVE98260 = ROOT / "app" / "native" / "cve98260.c"
@@ -124,12 +129,13 @@ def main():
 
     for path in (MAIN, PROFILES_JAVA, MANAGERS_JAVA, RUN, RUN99491, PROFILE_ENV,
                  SHELL_COMMON, MANAGERS_SH, MANIFEST,
-                 ASSET_DEPLOYER, JOB_CONTROLLER, SHIZUKU_SHELL, STRINGS_JAVA,
+                 ASSET_DEPLOYER, JOB_CONTROLLER, RUN_HISTORY, DIAGNOSTICS,
+                 SHIZUKU_SHELL, STRINGS_JAVA,
                  JOB_SERVICE, RES_VALUES, RES_VALUES_ZH,
                  GEN, BUILD_KSU, UPDATE_SYMS, ONESU_CHECK,
                  VERSION_FILE, APP_VERSION_JAVA, SYNC_VERSION, RMG_VERSION,
-                 RELEASE_APK, SYNC_APK_SHA, REBUILD_S26U, CI_WORKFLOW, KO_PATCH,
-                 CVE98260,
+                 RELEASE_APK, SYNC_APK_SHA, REBUILD_S26U, ANDROID_ENV,
+                 BUILD_NATIVE, SHELL_TESTS, CI_WORKFLOW, KO_PATCH, CVE98260,
                  REPO_POC / "src" / "exp.c", REPO_POC / "src" / "hold.c",
                  REPO_POC / "src" / "endgame_s26u.c",
                  REPO_POC / "src" / "profile_modules.h"):
@@ -148,6 +154,8 @@ def main():
     pjtext = PROFILES_JAVA.read_text(encoding="utf-8")
     adtext = ASSET_DEPLOYER.read_text(encoding="utf-8")
     jctext = JOB_CONTROLLER.read_text(encoding="utf-8")
+    rhtext = RUN_HISTORY.read_text(encoding="utf-8")
+    dgtext = DIAGNOSTICS.read_text(encoding="utf-8")
     shtext = SHIZUKU_SHELL.read_text(encoding="utf-8")
     sttext = STRINGS_JAVA.read_text(encoding="utf-8")
     svtext = JOB_SERVICE.read_text(encoding="utf-8")
@@ -247,6 +255,19 @@ def main():
           and "cmp -s" in build_apk_text and "cp -f" in build_apk_text,
           "build_apk.sh checks VERSION, rebuilds s26u_99491 and updates only on change",
           "build_apk.sh is missing VERSION/sync/rebuild_s26u checks")
+    env_text = ANDROID_ENV.read_text(encoding="utf-8")
+    env_versions = re.findall(
+        r"ANDROID_(?:BUILD_TOOLS|PLATFORM|NDK)_VERSION=\$\{[A-Z_]+:-([^}]+)\}",
+        env_text)
+    env_leaks = []
+    for script in (ROOT / "build_apk.sh", BUILD_KSU, REBUILD_S26U, BUILD_NATIVE):
+        stext = script.read_text(encoding="utf-8")
+        if "android_env.sh" not in stext or any(
+                v in stext for v in env_versions):
+            env_leaks.append(str(script.relative_to(ROOT)))
+    check(len(env_versions) == 3 and not env_leaks,
+          "build scripts use shared android_env.sh for Android versions and paths",
+          "build scripts hard-code Android versions: " + ", ".join(env_leaks))
     rel_text = RELEASE_APK.read_text(encoding="utf-8")
     check(all(s in rel_text for s in ("sync_version.py", "build_apk.sh",
                                       "sync_apk_sha.py",
@@ -263,10 +284,14 @@ def main():
           "ko_patch.c selects main/ko_patch_cli with #ifdef KO_PATCH_NO_MAIN",
           "ko_patch.c/rebuild_s26u.sh still need a sed main rename")
     ci_text = CI_WORKFLOW.read_text(encoding="utf-8")
-    check("check_consistency.py --skip-apk" in ci_text
-          and "sh -n" in ci_text and "app/assets/*.sh" in ci_text,
-          "CI workflow runs sh -n and check_consistency.py --skip-apk",
-          "CI workflow misses sh -n or check_consistency.py --skip-apk")
+    ci_required = ("sync_version.py --check", "py_compile",
+                   "gen_profiles.py --check", "tests/shell_flows.sh",
+                   "sh -n", "app/assets/*.sh", "build_apk.sh",
+                   "scripts/*.sh", "check_consistency.py --skip-apk")
+    missing_ci = [s for s in ci_required if s not in ci_text]
+    check(not missing_ci,
+          "CI workflow runs sh -n, Python syntax, version, profile and consistency checks",
+          "CI workflow misses: " + ", ".join(missing_ci))
     gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
     check("!/dist/" not in gitignore,
           ".gitignore does not force-release the APK into git",
@@ -441,6 +466,7 @@ def main():
     # and display name literals.
     non_generated = (("MainActivity.java", jtext), ("KernelProfiles.java", pjtext),
                      ("AssetDeployer.java", adtext), ("JobController.java", jctext),
+                     ("RunHistory.java", rhtext), ("Diagnostics.java", dgtext),
                      ("ShizukuShell.java", shtext), ("Strings.java", sttext),
                      ("JobService.java", svtext), ("strings.xml", en_xml),
                      ("strings-zh-rTW.xml", zh_xml),
@@ -571,7 +597,8 @@ def main():
           "AssetDeployer no longer uses one tar stream")
 
     code = (("MainActivity.java", jtext), ("AssetDeployer.java", adtext),
-            ("JobController.java", jctext), ("ShizukuShell.java", shtext),
+            ("JobController.java", jctext), ("RunHistory.java", rhtext),
+            ("Diagnostics.java", dgtext), ("ShizukuShell.java", shtext),
             ("Strings.java", sttext), ("JobService.java", svtext),
             ("run.sh", rtext), ("run_99491.sh", r91), ("profile_env.sh", penv),
             ("shell_common.sh", sctext))
@@ -609,6 +636,16 @@ def main():
           and "lines.add(line)" in jctext,
           "JobController owns job state and the process-wide log buffer",
           "JobController is missing job or log ownership")
+    check("RunHistory.saveResult" in jtext and "RunHistory.lastResult" in jtext
+          and "RunHistory.resetLog" in jctext and "RunHistory.appendLog" in jctext
+          and "RunHistory.loadLog" in jctext and "Diagnostics.build" in jtext
+          and "Diagnostics.redact" in jtext and "Intent.ACTION_SEND" in jtext
+          and "ClipboardManager" in jtext
+          and all(s in dgtext for s in ("uname -r", "getenforce",
+                                       "/proc/modules", "versionName=",
+                                       "app_log_tail:")),
+          "run log/result persist and failure diagnostics cover kernel, manager, modules, SELinux and log tail",
+          "persistent history or failure diagnostics are incomplete")
     load_body = java_method_body(jtext, "private void loadProfilesAsync()")
     check("KernelProfiles.load(getAssets())" in load_body
           and "new Thread" in load_body and "runOnUiThread" in load_body,
@@ -631,7 +668,7 @@ def main():
           "English and zh-rTW string resources define the same keys",
           "string resource keys differ between English and zh-rTW")
     res_refs = set()
-    for text in (jtext, adtext, jctext, shtext, sttext, svtext):
+    for text in (jtext, adtext, jctext, rhtext, dgtext, shtext, sttext, svtext):
         res_refs |= set(re.findall(r"R\.string\.(\w+)", text))
     missing_res = sorted(res_refs - set(en_keys))
     check(not missing_res,
@@ -670,6 +707,16 @@ def main():
     check("wait_pid_exit()" in sctext and 'wait_pid_exit "$launcher_pid" 5' in rtext,
           "run.sh uses the shared bounded launcher-exit wait",
           "run.sh does not use the shared launcher-exit wait")
+    shell_test_text = SHELL_TESTS.read_text(encoding="utf-8")
+    shell_test_markers = ("missing_profile_env", "unsupported_kernel",
+                          "unsupported_manager_version", "parked_zombie",
+                          "wait_onesu_late_load", "OneSU late-load complete",
+                          "reboot_required", "rmg-umh-holder")
+    missing_shell_tests = [m for m in shell_test_markers
+                           if m not in shell_test_text]
+    check(not missing_shell_tests,
+          "shell flow tests cover profile, kernel, manager, parked, late-load and reboot branches",
+          "shell flow tests miss: " + ", ".join(missing_shell_tests))
     check("first_pid_of()" in sctext and sctext.count("pidof") == 1
           and "pidof" not in rtext
           and 'MGR_PID_BEFORE=$(first_pid_of "$MGR")' in rtext

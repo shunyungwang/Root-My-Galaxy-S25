@@ -249,11 +249,14 @@ The checker verifies:
 - `VERSION` matches `AndroidManifest.xml` and generated `AppVersion.java`
   (`sync_version.py --check`); `MainActivity` reads `AppVersion.NAME`;
   `build_apk.sh`, `release_apk.sh`, `ko_patch.c` (`KO_PATCH_NO_MAIN`) and
-  the CI workflow match this flow; both READMEs point to the current APK on
-  GitHub Releases.
+  the CI workflow match this flow (CI runs `sh -n`, Python syntax,
+  `sync_version.py --check`, `gen_profiles.py --check`, `tests/shell_flows.sh`
+  and the skip-APK checks); both READMEs point to the current APK on GitHub
+  Releases.
 - `ko-syms` has no duplicates, has the right count, matches the profile
   release, and covers all undefined symbols of the profile's modules.
-- `sh -n` passes for every script.
+- `sh -n` passes for every app asset script (CI also checks `build_apk.sh`
+  and `scripts/*.sh`).
 - Every file in `app/assets` is in the APK with the same content, and both
   README files list the SHA-256 of the APK in `dist/`.
 
