@@ -14,8 +14,11 @@ jobs:
           python-version: "3.x"
       - name: Shell syntax
         run: |
-          for f in app/assets/*.sh build_apk.sh scripts/*.sh; do
+          for f in app/assets/*.sh; do
             sh -n "$f"
+          done
+          for f in build_apk.sh scripts/*.sh tests/shell_flows.sh; do
+            bash -n "$f"
           done
       - name: Python syntax
         run: python -m py_compile pack_apk.py scripts/*.py

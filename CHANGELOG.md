@@ -17,10 +17,10 @@ not committed to git.
   platform and NDK detection and pinned versions.
 - `scripts/release_apk.sh` syncs the version, builds the APK, updates the
   README SHA-256 lines and runs the full consistency checks.
-- GitHub Actions (`.github/workflows/ci.yml`) runs `sh -n` on all shell
-  scripts, Python syntax checks, `sync_version.py --check`,
-  `gen_profiles.py --check`, `tests/shell_flows.sh` and
-  `check_consistency.py --skip-apk`.
+- GitHub Actions (`.github/workflows/ci.yml`) runs `sh -n` on the app shell
+  scripts and `bash -n` on the build/test shell scripts, Python syntax
+  checks, `sync_version.py --check`, `gen_profiles.py --check`,
+  `tests/shell_flows.sh` and `check_consistency.py --skip-apk`.
 - `tests/shell_flows.sh` uses fake Android commands to test missing profile,
   kernel mismatch, unsupported manager version, parked marker, late-load
   success and timeout, 98260 timer holder `reboot_required` and 99491 live

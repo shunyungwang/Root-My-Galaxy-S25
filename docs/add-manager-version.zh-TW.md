@@ -220,13 +220,13 @@ python scripts/check_consistency.py --ksu-src <乾淨 KSU 來源> \
 - `VERSION` 與 `AndroidManifest.xml`、產生的 `AppVersion.java` 一致
   （`sync_version.py --check`）；`MainActivity` 讀 `AppVersion.NAME`；
   `build_apk.sh`、`release_apk.sh`、`ko_patch.c`（`KO_PATCH_NO_MAIN`）與
-  CI 流程相符（CI 會跑 `sh -n`、Python 語法、`sync_version.py --check`、
-  `gen_profiles.py --check`、`tests/shell_flows.sh` 與跳過 APK 的檢查）；
-  兩份 README 指向 GitHub Releases 上的目前 APK。
+  CI 流程相符（CI 會跑 `sh -n`／`bash -n` 語法檢查、Python 語法、
+  `sync_version.py --check`、`gen_profiles.py --check`、`tests/shell_flows.sh`
+  與跳過 APK 的檢查）；兩份 README 指向 GitHub Releases 上的目前 APK。
 - `ko-syms` 沒有重複、數量正確、release 與 profile 一致、涵蓋設定檔所有
   模組的 undefined symbols。
-- `sh -n` 檢查所有 app 資產腳本語法（CI 另外檢查 `build_apk.sh` 與
-  `scripts/*.sh`）。
+- `sh -n` 檢查所有 app 資產腳本語法（CI 另外對 `build_apk.sh`、
+  `scripts/*.sh` 與 `tests/shell_flows.sh` 跑 `bash -n`）。
 - APK 內每個 `app/assets` 檔案都存在且內容相同，兩份 README 的 APK
   SHA-256 與 `dist/` 的 APK 一致。
 

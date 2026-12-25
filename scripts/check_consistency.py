@@ -286,11 +286,11 @@ def main():
     ci_text = CI_WORKFLOW.read_text(encoding="utf-8")
     ci_required = ("sync_version.py --check", "py_compile",
                    "gen_profiles.py --check", "tests/shell_flows.sh",
-                   "sh -n", "app/assets/*.sh", "build_apk.sh",
+                   "sh -n", "bash -n", "app/assets/*.sh", "build_apk.sh",
                    "scripts/*.sh", "check_consistency.py --skip-apk")
     missing_ci = [s for s in ci_required if s not in ci_text]
     check(not missing_ci,
-          "CI workflow runs sh -n, Python syntax, version, profile and consistency checks",
+          "CI workflow runs shell/Python syntax, version, profile and consistency checks",
           "CI workflow misses: " + ", ".join(missing_ci))
     gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
     check("!/dist/" not in gitignore,

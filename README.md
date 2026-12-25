@@ -203,9 +203,10 @@ script does not rewrite `main` with sed. The script uses the in-repo
 `poc/99491/src/` and `app/native/ko_patch.c` sources and needs Android NDK
 (default 29.0.14206865; see `scripts/android_env.sh`).
 
-CI (`.github/workflows/ci.yml`) runs `sh -n` on `app/assets/*.sh`,
-`build_apk.sh` and `scripts/*.sh`, `python -m py_compile` on the Python
-files, `sync_version.py --check`, `gen_profiles.py --check`,
+CI (`.github/workflows/ci.yml`) runs `sh -n` on `app/assets/*.sh` and
+`bash -n` on `build_apk.sh`, `scripts/*.sh` and `tests/shell_flows.sh`.
+It also runs `python -m py_compile` on the Python files,
+`sync_version.py --check`, `gen_profiles.py --check`,
 `bash tests/shell_flows.sh` (fake Android command flow tests) and
 `python scripts/check_consistency.py --skip-apk`.
 

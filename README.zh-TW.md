@@ -173,10 +173,11 @@ bash scripts/release_apk.sh
 `poc/99491/src/` 與 `app/native/ko_patch.c`，需要 Android NDK（預設
 29.0.14206865，見 `scripts/android_env.sh`）。
 
-CI（`.github/workflows/ci.yml`）會對 `app/assets/*.sh`、`build_apk.sh` 與
-`scripts/*.sh` 跑 `sh -n`，用 `python -m py_compile` 檢查 Python 語法，執行
-`sync_version.py --check`、`gen_profiles.py --check`、`bash tests/shell_flows.sh`
-（假 Android 命令流程測試），並執行 `python scripts/check_consistency.py --skip-apk`。
+CI（`.github/workflows/ci.yml`）會對 `app/assets/*.sh` 跑 `sh -n`，對
+`build_apk.sh`、`scripts/*.sh` 與 `tests/shell_flows.sh` 跑 `bash -n`；也會用
+`python -m py_compile` 檢查 Python 語法，執行 `sync_version.py --check`、
+`gen_profiles.py --check`、`bash tests/shell_flows.sh`（假 Android 命令流程測試），
+並執行 `python scripts/check_consistency.py --skip-apk`。
 
 倉庫資產：release APK 放 GitHub Releases，不進 git。99491 核心符號表
 `poc/99491/symbols/S9380ZHSFDZL1.json` 保留在 git（不改 LFS），離線建置與
