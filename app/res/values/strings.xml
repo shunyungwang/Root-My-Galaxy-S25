@@ -15,7 +15,9 @@
     <string name="action_clean">Clean Up</string>
     <string name="action_export_log">Export Log</string>
     <string name="label_log">Log</string>
+    <string name="action_diagnostics">Diagnostics</string>
     <string name="action_copy">Copy</string>
+    <string name="action_share">Share</string>
     <string name="auto_manager">Auto-detect installed SU manager</string>
     <string name="byline_prefix">"by "</string>
 
@@ -108,4 +110,17 @@
     <string name="log_empty">Log is empty</string>
     <string name="clipboard_unavailable">Clipboard unavailable</string>
     <string name="copied_lines">Copied %1$d lines</string>
+
+    <!-- Persistent last result and failure diagnostics -->
+    <string name="last_result_log">Last result: %1$s — %2$s</string>
+    <string name="result_status_done">Root complete</string>
+    <string name="result_status_failed">Root failed</string>
+    <string name="result_status_parked">Root failed (parked)</string>
+    <string name="result_status_running">Running or unfinished</string>
+    <string name="result_status_error">Run error</string>
+    <string name="result_status_clean_ok">Clean complete</string>
+    <string name="result_status_clean_failed">Clean failed</string>
+    <string name="diagnostics_title">Failure diagnostics</string>
+    <string name="diagnostics_copied">Diagnostics copied</string>
+    <string name="diagnostics_share_failed_prefix">Share failed: </string>
 </resources>

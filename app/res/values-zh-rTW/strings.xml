@@ -15,7 +15,9 @@
     <string name="action_clean">清理</string>
     <string name="action_export_log">匯出日誌</string>
     <string name="label_log">執行日誌</string>
+    <string name="action_diagnostics">診斷包</string>
     <string name="action_copy">複製</string>
+    <string name="action_share">分享</string>
     <string name="auto_manager">自動偵測已安裝的 SU 管理器</string>
     <string name="byline_prefix">作者：</string>
 
@@ -108,4 +110,17 @@
     <string name="log_empty">日誌是空的</string>
     <string name="clipboard_unavailable">剪貼簿無法使用</string>
     <string name="copied_lines">已複製 %1$d 行</string>
+
+    <!-- 持久化上次結果與失敗診斷 -->
+    <string name="last_result_log">上次結果：%1$s — %2$s</string>
+    <string name="result_status_done">Root 完成</string>
+    <string name="result_status_failed">Root 失敗</string>
+    <string name="result_status_parked">Root 失敗（parked）</string>
+    <string name="result_status_running">執行中或未完成</string>
+    <string name="result_status_error">執行錯誤</string>
+    <string name="result_status_clean_ok">清理完成</string>
+    <string name="result_status_clean_failed">清理失敗</string>
+    <string name="diagnostics_title">失敗診斷包</string>
+    <string name="diagnostics_copied">已複製診斷包</string>
+    <string name="diagnostics_share_failed_prefix">分享失敗：</string>
 </resources>

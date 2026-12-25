@@ -47,8 +47,23 @@ final class JobController {
     private static final ArrayList<String> lines = new ArrayList<>();
     private static boolean notifyPosted;
     private static volatile Listener listener;
+    private static volatile Context appContext;
 
     private JobController() {
+    }
+
+    static void init(Context context) {
+        appContext = context.getApplicationContext();
+    }
+
+    /** Restores the persisted log when the process was recreated. */
+    static void restoreLog(Context context) {
+        init(context);
+        synchronized (LOG_LOCK) {
+            if (lines.isEmpty()) {
+                lines.addAll(RunHistory.loadLog(appContext));
+            }
+        }
     }
 
     static void setListener(Listener l) {
@@ -81,6 +96,12 @@ final class JobController {
             jobKind = kind;
         }
         final Context app = context.getApplicationContext();
+        appContext = app;
+        synchronized (LOG_LOCK) {
+            lines.clear();
+        }
+        RunHistory.resetLog(app);
+        notifyLogsChanged();
         try {
             JobService.start(app);
         } catch (Throwable e) {
@@ -116,15 +137,17 @@ final class JobController {
         });
     }
 
+    private static void notifyLogsChanged() {
+        MAIN.post(() -> {
+            Listener l = listener;
+            if (l != null)
+                l.onLogsChanged();
+        });
+    }
+
     static List<String> lines() {
         synchronized (LOG_LOCK) {
             return new ArrayList<>(lines);
-        }
-    }
-
-    static void clearLines() {
-        synchronized (LOG_LOCK) {
-            lines.clear();
         }
     }
 
@@ -143,8 +166,16 @@ final class JobController {
         synchronized (LOG_LOCK) {
             lines.add(line);
             int excess = lines.size() - MAX_LINES;
-            if (excess > 0)
+            boolean trimmed = excess > 0;
+            if (trimmed)
                 lines.subList(0, excess).clear();
+            Context context = appContext;
+            if (context != null) {
+                if (trimmed)
+                    RunHistory.saveLog(context, lines);
+                else
+                    RunHistory.appendLog(context, line);
+            }
             if (notifyPosted)
                 return;
             notifyPosted = true;

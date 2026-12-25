@@ -37,6 +37,7 @@ import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -49,7 +50,9 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -111,11 +114,13 @@ public class MainActivity extends Activity {
     private TextView rootStatusView;
     private TextView shizukuStatusView;
     private final AtomicBoolean rootCheckInFlight = new AtomicBoolean();
+    private final AtomicBoolean diagnosticsInFlight = new AtomicBoolean();
     private TextView exploitLabelView;
     private Spinner exploitSpinner;
     private ExploitAdapter exploitAdapter;
     private TextView managerLabelView;
     private TextView logTitleView;
+    private TextView diagView;
     private TextView copyView;
     private Spinner managerSpinner;
     private ManagerAdapter managerAdapter;
@@ -392,11 +397,18 @@ public class MainActivity extends Activity {
         logTitleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         logHeader.addView(logTitleView, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        diagView = new TextView(this);
+        diagView.setTextColor(ACCENT);
+        diagView.setTextSize(12.5f);
+        diagView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        diagView.setPadding(dp(10), dp(4), dp(6), dp(4));
+        diagView.setOnClickListener(v -> showDiagnosticsDialog());
+        logHeader.addView(diagView);
         copyView = new TextView(this);
         copyView.setTextColor(ACCENT);
         copyView.setTextSize(12.5f);
         copyView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        copyView.setPadding(dp(12), dp(4), dp(6), dp(4));
+        copyView.setPadding(dp(6), dp(4), dp(6), dp(4));
         copyView.setOnClickListener(v -> copyUiLog());
         logHeader.addView(copyView);
         logCard.addView(logHeader);
@@ -508,13 +520,14 @@ public class MainActivity extends Activity {
             }
         });
 
-        if (!JobController.isActive())
-            JobController.clearLines();
+        JobController.restoreLog(this);
         JobController.setListener(jobListener);
         syncLogsFromController();
         applyLanguage();
         applyJobState();
         log(s(R.string.log_welcome, AppVersion.NAME, AUTHOR));
+        if (!JobController.isActive())
+            logLastResult();
         loadProfilesAsync();
     }
 
@@ -642,6 +655,8 @@ public class MainActivity extends Activity {
             exportButton.setText(s(R.string.action_export_log));
         if (logTitleView != null)
             logTitleView.setText(s(R.string.label_log));
+        if (diagView != null)
+            diagView.setText(s(R.string.action_diagnostics));
         if (copyView != null)
             copyView.setText(s(R.string.action_copy));
     }
@@ -1136,7 +1151,10 @@ public class MainActivity extends Activity {
         final String flavor99491 = "99491".equals(mode) ? selectedFlavor99491() : "";
         boolean started = JobController.start(this, JobController.Kind.RUN,
                 "rootmygalaxy-oneclick", () -> {
+                    boolean failed = false;
                     try {
+                        RunHistory.saveResult(this, RunHistory.STATUS_RUNNING,
+                                mode, mgrPkg, -1, "");
                         log(s(R.string.log_root_start, mode, mgrPkg));
                         AssetDeployer.deploy(this, profilesNow, profileNow, mode);
                         String so = AssetDeployer.magicSoPath(this);
@@ -1196,17 +1214,32 @@ public class MainActivity extends Activity {
                             } catch (Throwable ignored) {
                             }
                             String target = usedManager.isEmpty() ? mgrPkg : usedManager;
+                            RunHistory.saveResult(this, RunHistory.STATUS_DONE,
+                                    mode, target, 0, "");
                             launchManager(target);
                         } else if ("parked".equals(result)) {
+                            RunHistory.saveResult(this, RunHistory.STATUS_PARKED, mode,
+                                    usedManager.isEmpty() ? mgrPkg : usedManager,
+                                    rc, "parked_zombie");
                             log(s(R.string.root_failed_parked));
+                            failed = true;
                         } else {
+                            RunHistory.saveResult(this, RunHistory.STATUS_FAILED, mode,
+                                    usedManager.isEmpty() ? mgrPkg : usedManager,
+                                    rc, result.isEmpty() ? "failed" : result);
                             log(s(R.string.root_failed) + " rc=" + rc);
+                            failed = true;
                         }
                     } catch (Throwable e) {
+                        failed = true;
+                        RunHistory.saveResult(this, RunHistory.STATUS_ERROR,
+                                mode, mgrPkg, -1, String.valueOf(e));
                         // Log before exporting so the exported log includes the error.
                         log(s(R.string.run_failed_prefix) + e);
                     } finally {
                         exportLogToSdcard();
+                        if (failed)
+                            runOnUiThread(this::showDiagnosticsDialog);
                         runOnUiThread(this::checkRootStatus);
                     }
                 });
@@ -1387,7 +1420,10 @@ public class MainActivity extends Activity {
     private void startClean() {
         boolean started = JobController.start(this, JobController.Kind.CLEAN,
                 "rootmygalaxy-clean", () -> {
+                    boolean failed = false;
                     try {
+                        RunHistory.saveResult(this, RunHistory.STATUS_RUNNING,
+                                "clean", "", -1, "");
                         log(s(R.string.cleaning));
                         String d = ShizukuShell.shellQuote(AssetDeployer.WORK);
                         String fallback = "rm -rf " + d + "; echo CLEAN_OK";
@@ -1397,9 +1433,16 @@ public class MainActivity extends Activity {
                                 + ShizukuShell.shellQuote(AssetDeployer.WORK + "/clean.sh")
                                 + "; else " + fallback + "; fi";
                         log(ShizukuShell.shell(cmd));
+                        RunHistory.saveResult(this, RunHistory.STATUS_CLEAN_OK,
+                                "clean", "", 0, "");
                     } catch (Throwable e) {
+                        failed = true;
+                        RunHistory.saveResult(this, RunHistory.STATUS_CLEAN_FAILED,
+                                "clean", "", -1, String.valueOf(e));
                         log(s(R.string.clean_failed_prefix) + e);
                     } finally {
+                        if (failed)
+                            runOnUiThread(this::showDiagnosticsDialog);
                         runOnUiThread(this::checkRootStatus);
                     }
                 });
@@ -1411,6 +1454,44 @@ public class MainActivity extends Activity {
     }
 
     // ---------- Logging ----------
+
+    private String localizedResultStatus(String status) {
+        int res;
+        if (RunHistory.STATUS_DONE.equals(status))
+            res = R.string.result_status_done;
+        else if (RunHistory.STATUS_PARKED.equals(status))
+            res = R.string.result_status_parked;
+        else if (RunHistory.STATUS_ERROR.equals(status))
+            res = R.string.result_status_error;
+        else if (RunHistory.STATUS_CLEAN_OK.equals(status))
+            res = R.string.result_status_clean_ok;
+        else if (RunHistory.STATUS_CLEAN_FAILED.equals(status))
+            res = R.string.result_status_clean_failed;
+        else if (RunHistory.STATUS_RUNNING.equals(status))
+            res = R.string.result_status_running;
+        else
+            res = R.string.result_status_failed;
+        return s(res);
+    }
+
+    private void logLastResult() {
+        RunHistory.LastResult last = RunHistory.lastResult(this);
+        if (last == null)
+            return;
+        StringBuilder detail = new StringBuilder();
+        if (!last.exploit.isEmpty())
+            detail.append("exploit=").append(last.exploit).append(' ');
+        if (!last.manager.isEmpty())
+            detail.append("manager=").append(last.manager).append(' ');
+        if (last.rc >= 0)
+            detail.append("rc=").append(last.rc).append(' ');
+        detail.append(new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+                .format(new Date(last.time)));
+        if (!last.message.isEmpty())
+            detail.append(" · ").append(last.message);
+        log(s(R.string.last_result_log, localizedResultStatus(last.status),
+                detail.toString()));
+    }
 
     private void log(String s) {
         JobController.log(s);
@@ -1486,19 +1567,90 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    private void showDiagnosticsDialog() {
+        if (!diagnosticsInFlight.compareAndSet(false, true))
+            return;
+        final Context app = getApplicationContext();
+        final List<String> uiLog = JobController.lines();
+        new Thread(() -> {
+            String report;
+            try {
+                report = Diagnostics.redact(Diagnostics.build(app, uiLog));
+            } catch (Throwable e) {
+                report = "diagnostics failed: " + e;
+            }
+            final String text = report;
+            runOnUiThread(() -> {
+                diagnosticsInFlight.set(false);
+                if (isDestroyed())
+                    return;
+                showDiagnosticsDialogUi(text);
+            });
+        }, "rootmygalaxy-diagnostics").start();
+    }
+
+    private void showDiagnosticsDialogUi(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(11f);
+        view.setTypeface(Typeface.MONOSPACE);
+        view.setTextColor(INK);
+        view.setTextIsSelectable(true);
+        view.setPadding(dp(14), dp(8), dp(14), dp(8));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(view);
+        new AlertDialog.Builder(this)
+                .setTitle(s(R.string.diagnostics_title))
+                .setView(scroll)
+                .setPositiveButton(s(R.string.action_copy),
+                        (d, w) -> copyDiagnostics(text))
+                .setNeutralButton(s(R.string.action_share),
+                        (d, w) -> shareDiagnostics(text))
+                .setNegativeButton(s(R.string.action_close), null)
+                .show();
+    }
+
+    private boolean copyToClipboard(String label, String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null)
+            return false;
+        cm.setPrimaryClip(ClipData.newPlainText(label, text));
+        return true;
+    }
+
+    private void copyDiagnostics(String text) {
+        if (copyToClipboard("Root My Galaxy diagnostics", text)) {
+            Toast.makeText(this, s(R.string.diagnostics_copied),
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, s(R.string.clipboard_unavailable),
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void shareDiagnostics(String text) {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, s(R.string.diagnostics_title))
+                    .putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(send, s(R.string.action_share)));
+        } catch (Throwable e) {
+            log(s(R.string.diagnostics_share_failed_prefix) + e);
+        }
+    }
+
     private void copyUiLog() {
         List<String> lines = JobController.lines();
         if (lines.isEmpty()) {
             Toast.makeText(this, s(R.string.log_empty), Toast.LENGTH_SHORT).show();
             return;
         }
-        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm == null) {
+        if (!copyToClipboard("Root My Galaxy log", joinLines(lines))) {
             Toast.makeText(this, s(R.string.clipboard_unavailable),
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        cm.setPrimaryClip(ClipData.newPlainText("Root My Galaxy log", joinLines(lines)));
         Toast.makeText(this, s(R.string.copied_lines, lines.size()),
                 Toast.LENGTH_SHORT).show();
     }
