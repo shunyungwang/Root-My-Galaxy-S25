@@ -39,7 +39,7 @@ Signed APK: `RootMyGalaxy-S25-v2.1.1.apk`, attached to
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases).
 Release APKs are not committed to git.
 
-SHA-256: `c4acf243d8228caaad7a9c5a052ba208a9944c6fa79d17f7a624d817af8ad031`
+SHA-256: `c924b868cabfb5fcd0a87afe4f3ba38d89eb91a267e7abd2a05776a200328116`
 
 Release notes and device-test status: [`CHANGELOG.md`](CHANGELOG.md).
 

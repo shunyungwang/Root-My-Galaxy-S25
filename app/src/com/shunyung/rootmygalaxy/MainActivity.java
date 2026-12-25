@@ -1512,12 +1512,9 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 StringBuilder all = new StringBuilder();
-                appendShellLog(all, "run.log", AssetDeployer.WORK + "/run.log");
-                appendShellLog(all, "life-worker.log",
-                        AssetDeployer.WORK + "/life-worker.log");
-                appendShellLog(all, "payload.log", AssetDeployer.WORK + "/payload.log");
-                appendShellLog(all, "umh-action.log", "/data/local/tmp/w/umh-action.log");
-                appendShellLog(all, RUN_RESULT, AssetDeployer.WORK + "/" + RUN_RESULT);
+                for (String[] log : Diagnostics.RAW_LOGS) {
+                    appendShellLog(all, log[0], log[1]);
+                }
                 all.append("===== UI log =====\n").append(uiLog);
                 byte[] data = all.toString().getBytes(StandardCharsets.UTF_8);
                 Process p = ShizukuShell.shellProcess("cat > /sdcard/rootmygalaxy.log");

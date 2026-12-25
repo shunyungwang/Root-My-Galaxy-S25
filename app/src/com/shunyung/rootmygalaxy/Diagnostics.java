@@ -19,6 +19,14 @@ import java.util.Locale;
 final class Diagnostics {
     private static final int UI_TAIL_LINES = 120;
     private static final int RAW_TAIL_LINES = 60;
+    static final String[][] RAW_LOGS = {
+            {"run.log", AssetDeployer.WORK + "/run.log"},
+            {"life-worker.log", AssetDeployer.WORK + "/life-worker.log"},
+            {"payload.log", AssetDeployer.WORK + "/payload.log"},
+            {"root_stage.log", AssetDeployer.WORK + "/root_stage.log"},
+            {"result.env", AssetDeployer.WORK + "/result.env"},
+            {"umh-action.log", "/data/local/tmp/w/umh-action.log"}
+    };
 
     private Diagnostics() {
     }
@@ -64,13 +72,11 @@ final class Diagnostics {
 
         out.append("module_status:\n");
         String modules = shellState(
-                "grep -E '^(kernelsu|ksu)' /proc/modules 2>/dev/null || true");
-        if (modules.startsWith("unavailable") || modules.trim().isEmpty()) {
-            out.append("  kernelsu not loaded");
-            if (modules.startsWith("unavailable")) {
-                out.append(" (").append(modules).append(')');
-            }
-            out.append('\n');
+                "grep -E '^(kernelsu|ksu)' /proc/modules 2>/dev/null || echo none");
+        if (modules.startsWith("unavailable")) {
+            out.append("  ").append(modules.trim()).append('\n');
+        } else if ("none".equals(modules.trim())) {
+            out.append("  kernelsu not loaded\n");
         } else {
             out.append(indent(modules, "  "));
         }
@@ -78,12 +84,9 @@ final class Diagnostics {
         out.append("app_log_tail:\n");
         out.append(indent(tail(joinLines(uiLog), UI_TAIL_LINES), "  "));
 
-        appendRawTail(out, "run.log", AssetDeployer.WORK + "/run.log");
-        appendRawTail(out, "life-worker.log", AssetDeployer.WORK + "/life-worker.log");
-        appendRawTail(out, "payload.log", AssetDeployer.WORK + "/payload.log");
-        appendRawTail(out, "root_stage.log", AssetDeployer.WORK + "/root_stage.log");
-        appendRawTail(out, "result.env", AssetDeployer.WORK + "/result.env");
-        appendRawTail(out, "umh-action.log", "/data/local/tmp/w/umh-action.log");
+        for (String[] log : RAW_LOGS) {
+            appendRawTail(out, log[0], log[1]);
+        }
         return out.toString();
     }
 

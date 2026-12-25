@@ -39,7 +39,7 @@ android15-6.6 模組（OneSU Manager、KernelSU v3.3.2 或 KernelSU-Next）。
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases)，
 不提交到 git。
 
-SHA-256：`c4acf243d8228caaad7a9c5a052ba208a9944c6fa79d17f7a624d817af8ad031`
+SHA-256：`c924b868cabfb5fcd0a87afe4f3ba38d89eb91a267e7abd2a05776a200328116`
 
 版本說明與實機測試狀態：[`CHANGELOG.md`](CHANGELOG.md)。
 
