@@ -9,6 +9,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/scripts/android_env.sh"
 POC_DIR=${POC_DIR:-$ROOT/poc/99491}
 KO_PATCH=${KO_PATCH:-$ROOT/app/native/ko_patch.c}
 OUT="$ROOT/app/assets/s26u_99491"
@@ -23,8 +24,6 @@ done
 
 [ -d "$POC_DIR/src" ] || { echo "missing 99491 source: $POC_DIR/src" >&2; exit 1; }
 [ -f "$KO_PATCH" ] || { echo "missing ko_patch.c: $KO_PATCH" >&2; exit 1; }
-SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/AppData/Local/Android/Sdk}}
-NDK=${ANDROID_NDK_HOME:-$SDK/ndk/29.0.14206865}
 HOST_TAG=${HOST_TAG:-windows-x86_64}
 API=${API:-30}
 CC="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android${API}-clang.cmd"

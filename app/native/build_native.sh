@@ -6,7 +6,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 APP=$(cd "$HERE/.." && pwd)
 ROOT=$(cd "$APP/.." && pwd)
-NDK=${ANDROID_NDK_HOME:-${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/AppData/Local/Android/Sdk}}/ndk/29.0.14206865}
+. "$ROOT/scripts/android_env.sh"
 API=${API:-30}
 HOST_TAG=${HOST_TAG:-windows-x86_64}
 CC="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android${API}-clang.cmd"

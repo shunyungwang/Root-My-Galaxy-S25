@@ -22,6 +22,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/scripts/android_env.sh"
 ASSETS="$ROOT/app/assets"
 GEN="$ROOT/scripts/gen_profiles.py"
 DEFAULT_IMAGE="ghcr.io/ylarod/ddk-min:android15-6.6-20260828"
@@ -178,8 +179,6 @@ make -j"$(nproc)" "$@"
         exit 1
     fi
     # Shipped modules are stripped of debug info (about 0.4 MB, not 5 MB).
-    SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/AppData/Local/Android/Sdk}}
-    NDK=${ANDROID_NDK_HOME:-$SDK/ndk/29.0.14206865}
     STRIP_HOST=${HOST_TAG:-windows-x86_64}
     STRIP="$NDK/toolchains/llvm/prebuilt/$STRIP_HOST/bin/llvm-strip.exe"
     [ -x "$STRIP" ] || STRIP="$NDK/toolchains/llvm/prebuilt/$STRIP_HOST/bin/llvm-strip"
@@ -228,8 +227,6 @@ build_ksud() {
         fi
     fi
     command -v cargo >/dev/null 2>&1 || { echo "cargo not found" >&2; exit 1; }
-    SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/AppData/Local/Android/Sdk}}
-    NDK=${ANDROID_NDK_HOME:-$SDK/ndk/29.0.14206865}
     HOST_TAG=${HOST_TAG:-windows-x86_64}
     [ -d "$NDK/toolchains/llvm/prebuilt/$HOST_TAG" ] || HOST_TAG=linux-x86_64
     NDK_BIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"

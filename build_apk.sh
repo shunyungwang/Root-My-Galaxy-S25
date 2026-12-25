@@ -7,15 +7,7 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 APP="$ROOT/app"
 DEPS=${DEPS:-$ROOT/deps}
 BUILD=${BUILD:-$ROOT/.build/apk}
-if [ -z "${SDK:-}" ]; then
-    for d in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" \
-             "$HOME/AppData/Local/Android/Sdk" "$HOME/Android/Sdk"; do
-        if [ -n "$d" ] && [ -d "$d" ]; then SDK="$d"; break; fi
-    done
-fi
-SDK=${SDK:-$HOME/Android/Sdk}
-BUILD_TOOLS=${BUILD_TOOLS:-$SDK/build-tools/37.0.0}
-ANDROID_JAR=${ANDROID_JAR:-$SDK/platforms/android-37.0/android.jar}
+. "$ROOT/scripts/android_env.sh"
 if [ -z "${PY:-}" ]; then
     for cand in python python3 py; do
         if command -v "$cand" >/dev/null 2>&1 && \
@@ -26,7 +18,6 @@ if [ -z "${PY:-}" ]; then
     done
 fi
 [ -n "${PY:-}" ] || { echo "python not found" >&2; exit 1; }
-NDK=${ANDROID_NDK_HOME:-$SDK/ndk/29.0.14206865}
 KEYSTORE=${KEYSTORE:-$ROOT/.build/shunyung.keystore}
 KS_ALIAS=${KS_ALIAS:-shunyung}
 KS_PASS=${KS_PASS:-android}
