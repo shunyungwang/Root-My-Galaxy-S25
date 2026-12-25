@@ -4,7 +4,14 @@ Release notes for Root My Galaxy (S25). The APK is attached to
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases),
 not committed to git.
 
-## Unreleased
+## v2.1.2
+
+First-run one-tap root for both CVE-2026-98260 and CVE-2026-99491: the
+98260 launcher and `s26u_99491` now take root with GRANT_ROOT, leave the
+Shizuku session cgroup before late-load, and write an app-private receipt
+only after verification and cleanup, so Shizuku stopping no longer loses a
+successful root. The app polls for that receipt, shows the 99491 endgame log
+and the receipt in diagnostics, and skips log export when Shizuku is gone.
 
 - Version is defined once in `VERSION` (versionName, versionCode).
   `scripts/sync_version.py` updates `app/AndroidManifest.xml` and generates

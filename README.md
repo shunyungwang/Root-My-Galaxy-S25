@@ -35,16 +35,16 @@ Kernel offsets derived from `boot.img`:
 
 ## APK
 
-Signed APK: `RootMyGalaxy-S25-v2.1.1.apk`, attached to
+Signed APK: `RootMyGalaxy-S25-v2.1.2.apk`, attached to
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases).
 Release APKs are not committed to git.
 
-SHA-256: `32971058d1391f7f8707519438205e7e98b1ccef4e707338faa4a71dc5b2e4be`
+SHA-256: `016216e7a0f8ecc9e04b20bcef498bacacc8a8ea498e78cf62ece85deb9ef0c8`
 
 Release notes and device-test status: [`CHANGELOG.md`](CHANGELOG.md).
 
 - Package: `com.shunyung.rootmygalaxy.s25`
-- App name: `Root My Galaxy` (version 2.1.1)
+- App name: `Root My Galaxy` (version 2.1.2)
 - Interface language: English by default; Traditional Chinese toggle in the
   top-right corner
 - UI: dark interface with status card, separate root status and Shizuku
@@ -77,7 +77,7 @@ for `pa3q-S9380ZHSFDZL1` (`cve-2026-98260-app.so`): timer UAF -> pipe
 read/write -> fake work -> `call_usermodehelper` -> `uhexec` -> paired KSud
 late-load. Only the Root My Galaxy paired `ksud` assets are used; the
 OneSU Manager asset (`ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`) embeds the S9380
-module built from OneSU-Manager v1.0. In this v2.1.1 build the OneSU module
+module built from OneSU-Manager v1.0. In this v2.1.2 build the OneSU module
 is built with the official OneSU Manager v1.0 certificate (`0x358`, SHA-256
 `bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`) so
 `track_throne()` can crown `one.su.kernelsu`; the upstream OneSU Kbuild
@@ -161,7 +161,7 @@ a real device yet.
 1. Install and start Shizuku (ADB or wireless debugging authorization).
 2. Install a supported SU manager APK (OneSU Manager v1.0, KernelSU v3.3.2,
    or KernelSU-Next v3.4.2).
-3. Install `RootMyGalaxy-S25-v2.1.1.apk`.
+3. Install `RootMyGalaxy-S25-v2.1.2.apk`.
 4. Open Root My Galaxy, choose the exploit (98260 or 99491) and the manager,
    and tap "One-Tap Root".
 5. After granting Shizuku permission, the flow deploys assets, elevates
@@ -211,7 +211,7 @@ and runs the full consistency checks. `bash build_apk.sh` alone checks that
 the version files are in sync and builds the APK.
 
 Output: `dist/RootMyGalaxy-S25-v<versionName>.apk` (currently
-`dist/RootMyGalaxy-S25-v2.1.1.apk`)
+`dist/RootMyGalaxy-S25-v2.1.2.apk`)
 
 `build_apk.sh` rebuilds the 99491 binary with `scripts/rebuild_s26u.sh` and
 replaces `app/assets/s26u_99491` only when the rebuilt file differs.

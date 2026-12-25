@@ -35,16 +35,16 @@ android15-6.6 模組（OneSU Manager、KernelSU v3.3.2 或 KernelSU-Next）。
 
 ## APK
 
-已簽章 APK：`RootMyGalaxy-S25-v2.1.1.apk`，放在
+已簽章 APK：`RootMyGalaxy-S25-v2.1.2.apk`，放在
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases)，
 不提交到 git。
 
-SHA-256：`32971058d1391f7f8707519438205e7e98b1ccef4e707338faa4a71dc5b2e4be`
+SHA-256：`016216e7a0f8ecc9e04b20bcef498bacacc8a8ea498e78cf62ece85deb9ef0c8`
 
 版本說明與實機測試狀態：[`CHANGELOG.md`](CHANGELOG.md)。
 
 - 套件：`com.shunyung.rootmygalaxy.s25`
-- 應用程式名稱：`Root My Galaxy`（版本 2.1.1）
+- 應用程式名稱：`Root My Galaxy`（版本 2.1.2）
 - 介面語言：預設英文，右上角可切換繁體中文
 - 介面：深色系，含狀態卡、分開的 Root 狀態與 Shizuku 狀態、漏洞選單、SU 管理器選單、主要按鈕與執行日誌；上次執行結果與日誌在重開 App 後仍保留，失敗時可產生已遮罩敏感資料的診斷包（核心、管理器、模組、SELinux 與日誌尾段）並複製或分享
 - Root 成功後自動開啟所選的 SU 管理器
@@ -72,7 +72,7 @@ SamTimer payload（`cve-2026-98260-app.so`）：timer UAF → pipe 讀寫 → fa
 work → `call_usermodehelper` → `uhexec` → 配對 KSud late-load；只使用
 Root My Galaxy 提供的配對 `ksud` 資產，其中 OneSU Manager 資產
 （`ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`）內嵌以 OneSU-Manager v1.0 編譯的
-S9380 模組。本 v2.1.1 建置的模組以官方 OneSU Manager v1.0 APK 憑證建置
+S9380 模組。本 v2.1.2 建置的模組以官方 OneSU Manager v1.0 APK 憑證建置
 （大小 `0x358`、SHA-256
 `bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`），讓
 `track_throne()` 能將 `one.su.kernelsu` 登記為管理器；上游 OneSU Kbuild
@@ -137,7 +137,7 @@ KernelSU Next 的 `late-load` 會在背景執行，99491 以 `/proc/*/cmdline` �
 
 1. 安裝並啟動 Shizuku（ADB 或無線偵錯授權）。
 2. 安裝支援的 SU 管理器 APK（OneSU Manager v1.0、KernelSU v3.3.2、KernelSU-Next v3.4.2）。
-3. 安裝 `RootMyGalaxy-S25-v2.1.1.apk`。
+3. 安裝 `RootMyGalaxy-S25-v2.1.2.apk`。
 4. 開啟 Root My Galaxy，選擇漏洞（98260 或 99491）與管理器，按「一鍵 Root」。
 5. 授權 Shizuku 後，流程會自動部署資產、提權、載入模組並開啟管理器。
 
@@ -177,7 +177,7 @@ bash scripts/release_apk.sh
 只執行 `bash build_apk.sh` 會先檢查版本檔是否同步，再建置 APK。
 
 輸出：`dist/RootMyGalaxy-S25-v<versionName>.apk`（目前為
-`dist/RootMyGalaxy-S25-v2.1.1.apk`）
+`dist/RootMyGalaxy-S25-v2.1.2.apk`）
 
 `build_apk.sh` 會用 `scripts/rebuild_s26u.sh` 重建 99491 執行檔，且只在重建
 結果不同時取代 `app/assets/s26u_99491`。`ko_patch.c` 在 `-DKO_PATCH_NO_MAIN`
