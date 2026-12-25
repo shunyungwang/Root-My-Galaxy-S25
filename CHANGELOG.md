@@ -22,9 +22,39 @@ not committed to git.
   checks, `sync_version.py --check`, `gen_profiles.py --check`,
   `tests/shell_flows.sh` and `check_consistency.py --skip-apk`.
 - `tests/shell_flows.sh` uses fake Android commands to test missing profile,
-  kernel mismatch, unsupported manager version, parked marker, late-load
-  success and timeout, 98260 timer holder `reboot_required` and 99491 live
-  module `reboot_required` branches on Linux CI.
+  kernel mismatch, unsupported manager version, same-boot parked marker, payload
+  failure parking, late-load success and timeout, 98260 timer holder `reboot_required`
+  and 99491 live module `reboot_required` branches on Linux CI.
+- The launcher parent detaches into its own session. When `kernelsu` appears
+  in `/proc/modules`, it takes root through GRANT_ROOT and moves itself out of
+  the shell/Shizuku cgroup (the same `/sys/fs/cgroup`, `/dev/memcg/apps`,
+  `/acct` and `/dev/cg2_bpf` switch ksud uses); after this run's UMH late-load
+  `outer_rc=` marker appears, it writes a private receipt directly as root.
+  If GRANT_ROOT fails it falls back to one `su` call with no retry loop. This
+  does not depend on the payload printing its proof, which can be lost when
+  Shizuku stops. Android kills the whole Shizuku/adbd session cgroup when the
+  session ends during late-load, even after `setsid()`, which is why the
+  parent leaves it before the marker. CVE-2026-99491 uses the same app
+  recovery: `s26u_99491` ignores SIGHUP/SIGPIPE, detaches with `setsid()`,
+  waits up to 45s for the manager restart by matching the package in
+  `/proc/*/cmdline` without running `su` inside that wait, and takes root
+  through GRANT_ROOT plus the cgroup escape before late-load so a
+  restarting-manager `su` prompt cannot block it. KernelSU Next `late-load`
+  daemonizes and runs its module stages (35s boot deadline) before it
+  force-stops and restarts the manager, so the wait covers that whole window.
+  99491 logs each endgame step to the app-private `root.endgame.log`, which
+  diagnostics show even when Shizuku is unavailable. A bounded 3s `su` probe
+  verifies root before the final cleanup.
+  It writes its receipt directly as root only after late-load, full root
+  checks, SELinux restore and feature config finalization finish. For 98260
+  with OneSU, the launcher skips the receipt; `run.sh` writes it only after
+  `wait_onesu_late_load` and `su` verification succeed. The app polls every
+  250ms and completes as soon as the receipt appears, with no fixed 15s
+  settle window: 20s for KSUN 98260, 75s for OneSU 98260 and 90s for 99491.
+  The root status card accepts a current-boot receipt when Shizuku is
+  unavailable, and diagnostics include the app-private receipt even without
+  Shizuku. Log export is skipped with a neutral message when Shizuku is not
+  running, and `waitFor` errors include the binder death cause.
 - The app persists the last run log and result across restarts. Root or
   clean failures build a diagnostics report (kernel release, installed
   manager versions, module and SELinux state, log tails), mask sensitive
@@ -68,19 +98,23 @@ not committed to git.
 > 不再誤報成功。KernelSU v3.3.2 的 Samsung 模組另補上
 > `selinux_inode_setxattr` 的 kprobe 備援：Samsung 核心拒絕
 > `ksu_lsm_hook()` 時改以 kprobe 攔截，讓「隱藏 SELinux 修改」不再回傳
-> `-38`。上述修正與本次重建的 APK 尚未實機測試。
+> `-38`。上述 OneSU 與 KernelSU v3.3.2 修正尚未實機測試；KernelSU Next 的 KSUN 路徑已實機測試（見下）。
 
 ### Device-test status
 
 - Earlier builds were device-tested with KernelSU v3.3.2 on CVE-2026-98260
   and CVE-2026-99491.
-- The OneSU Manager support, the fixes above (including the KernelSU v3.3.2
-  `selinux_inode_setxattr` kprobe fallback), the removal of KernelSU v3.3.1
-  and BakaSU / ReSukiSU support, and the rebuilt v2.1.1 APK have not been
-  tested on a real device yet; the other 99491 manager pairs are not yet
-  device-tested.
+- On 2026-12-25, first-run success on SM-S9380 (S9380ZHSFDZL1) was observed
+  with KernelSU Next v3.4.2 for CVE-2026-98260 (this APK) and CVE-2026-99491
+  (an earlier build before the 99491 source cleanup); both wrote the
+  app-private receipt.
+- The OneSU Manager support, the KernelSU v3.3.2 fixes, the removal of
+  KernelSU v3.3.1 and BakaSU / ReSukiSU support, the rebuilt 99491 binary
+  after the source cleanup, and the other 99491 manager pairs have not been
+  tested on a real device yet.
 - 較早版本曾以 KernelSU v3.3.2 在實機測試 CVE-2026-98260 和
-  CVE-2026-99491 兩個漏洞；OneSU Manager 支援、上述修正（含 KernelSU v3.3.2 的
-  `selinux_inode_setxattr` kprobe 備援）、移除 KernelSU v3.3.1 與 BakaSU／ReSukiSU
-  支援，以及本次重建的 v2.1.1 APK 尚未實機測試，其他 99491 管理器配對也尚未
-  實機驗證。
+  CVE-2026-99491 兩個漏洞。2026-12-25 在 SM-S9380（S9380ZHSFDZL1）上以
+  KernelSU Next v3.4.2 第一次執行成功測試兩個漏洞（98260 使用本 APK，99491
+  使用整理前的較早建置），兩者都寫入 App 私有收據。OneSU Manager 支援、
+  KernelSU v3.3.2 修正、移除 KernelSU v3.3.1 與 BakaSU／ReSukiSU 支援、
+  99491 原始碼整理後重建的二進位，以及其他 99491 管理器配對尚未實機驗證。

@@ -2139,6 +2139,12 @@ static int ksu_grant_root(void)
     return (int)g;
 }
 
+/* Same GRANT_ROOT path, callable from the launcher parent. */
+int cve98260_grant_root(void)
+{
+    return ksu_grant_root();
+}
+
 /*
  * Run root_stage from a fresh child.  The parent must stay alive: it still
  * owns any failed-plant zombies, and a shell that inherit them may reap them

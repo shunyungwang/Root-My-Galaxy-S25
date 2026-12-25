@@ -11,6 +11,9 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
@@ -23,6 +26,7 @@ final class Diagnostics {
             {"run.log", AssetDeployer.WORK + "/run.log"},
             {"life-worker.log", AssetDeployer.WORK + "/life-worker.log"},
             {"payload.log", AssetDeployer.WORK + "/payload.log"},
+            {"receipt.log", AssetDeployer.WORK + "/receipt.log"},
             {"root_stage.log", AssetDeployer.WORK + "/root_stage.log"},
             {"result.env", AssetDeployer.WORK + "/result.env"},
             {"umh-action.log", "/data/local/tmp/w/umh-action.log"}
@@ -79,6 +83,37 @@ final class Diagnostics {
             out.append("  kernelsu not loaded\n");
         } else {
             out.append(indent(modules, "  "));
+        }
+
+        out.append("app_receipt:\n");
+        try {
+            File rf = new File(context.getFilesDir(), "root.receipt");
+            if (!rf.isFile()) {
+                out.append("  missing\n");
+            } else {
+                String txt = new String(Files.readAllBytes(rf.toPath()),
+                        StandardCharsets.UTF_8)
+                        .replace('\n', ' ').replace('\r', ' ').trim();
+                if (txt.length() > 200)
+                    txt = txt.substring(0, 200);
+                out.append("  ").append(txt).append('\n');
+            }
+        } catch (Throwable e) {
+            out.append("  unavailable (").append(e).append(")\n");
+        }
+
+        out.append("endgame_log_tail:\n");
+        try {
+            File ef = new File(context.getFilesDir(), "root.endgame.log");
+            if (!ef.isFile()) {
+                out.append("  missing\n");
+            } else {
+                String txt = new String(Files.readAllBytes(ef.toPath()),
+                        StandardCharsets.UTF_8);
+                out.append(indent(tail(txt, RAW_TAIL_LINES), "  "));
+            }
+        } catch (Throwable e) {
+            out.append("  unavailable (").append(e).append(")\n");
         }
 
         out.append("app_log_tail:\n");

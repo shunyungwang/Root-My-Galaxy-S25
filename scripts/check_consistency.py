@@ -59,6 +59,7 @@ SYNC_APK_SHA = ROOT / "scripts" / "sync_apk_sha.py"
 REBUILD_S26U = ROOT / "scripts" / "rebuild_s26u.sh"
 ANDROID_ENV = ROOT / "scripts" / "android_env.sh"
 BUILD_NATIVE = ROOT / "app" / "native" / "build_native.sh"
+LAUNCHER = ROOT / "app" / "native" / "launcher.c"
 SHELL_TESTS = ROOT / "tests" / "shell_flows.sh"
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 KO_PATCH = ROOT / "app" / "native" / "ko_patch.c"
@@ -157,6 +158,8 @@ def main():
     rhtext = RUN_HISTORY.read_text(encoding="utf-8")
     dgtext = DIAGNOSTICS.read_text(encoding="utf-8")
     shtext = SHIZUKU_SHELL.read_text(encoding="utf-8")
+    ltext = LAUNCHER.read_text(encoding="utf-8")
+    ctext = CVE98260.read_text(encoding="utf-8")
     sttext = STRINGS_JAVA.read_text(encoding="utf-8")
     svtext = JOB_SERVICE.read_text(encoding="utf-8")
     en_xml = RES_VALUES.read_text(encoding="utf-8")
@@ -646,6 +649,53 @@ def main():
                                        "app_log_tail:")),
           "run log/result persist and failure diagnostics cover kernel, manager, modules, SELinux and log tail",
           "persistent history or failure diagnostics are incomplete")
+    start_body = java_method_body(jtext, "private void startOneClickThread()")
+    export_body = java_method_body(jtext, "private void exportLogToSdcard()")
+    check("prepareRecoveryReceipt" in start_body
+          and "waitForRecoveryReceipt" in start_body
+          and "MODULE_RECOVERY_TIMEOUT_MS = 20_000L" in jtext
+          and "MODULE_RECOVERY_TIMEOUT_99491_MS = 90_000L" in jtext
+          and "MODULE_RECOVERY_TIMEOUT_ONSU_MS = 75_000L" in jtext
+          and "MODULE_RECOVERY_POLL_MS = 250L" in jtext
+          and "MODULE_RECOVERY_SETTLE_MS" not in jtext
+          and "CVE_RECEIPT_FILE" in start_body
+          and "CVE_RECEIPT_FILE" in ltext
+          and "write_app_receipt" in ltext
+          and "write_receipt_file" in ltext
+          and "cve98260_grant_root" in ltext
+          and "escape_cgroups" in ltext
+          and "/sys/fs/cgroup/cgroup.procs" in ltext
+          and "int cve98260_grant_root(void)" in ctext
+          and "kernelsu_live" in ltext
+          and "/proc/modules" in ltext
+          and "action_late_load_done" in ltext
+          and "outer_rc=" in ltext
+          and "CVE_RECEIPT_FILE" in rtext
+          and "CVE_98260_FLAVOR" in rtext
+          and "write_receipt_su" in rtext
+          and "ONE_LATE_RC" in rtext
+          and "CVE_98260_FLAVOR" in ltext
+          and "trap '' HUP PIPE" not in rtext
+          and "CVE_APP_PLOG" not in jtext
+          and "CVE_APP_PLOG" not in rtext
+          and ltext.count("setsid()") >= 2
+          and "pingBinder" not in start_body
+          and "R.string.module_recovery_wait" in jtext
+          and "root.receipt" in jtext
+          and "root.receipt" in dgtext
+          and "isReceiptFromCurrentBoot" in jtext
+          and "ENDGAME_LOG_NAME = \"root.endgame.log\"" in jtext
+          and "ENDGAME_LOG_NAME" in java_method_body(jtext, "private File prepareRecoveryReceipt()")
+          and "root.endgame.log" in dgtext
+          and "endgame_log_tail:" in dgtext
+          and "R.string.root_detail_receipt" in jtext
+          and "CVE99491_APP_ROOT_PROOF" in jtext
+          and "ShizukuShell.isAvailable()" in export_body
+          and "R.string.export_skipped_shizuku" in export_body
+          and "static boolean isAvailable()" in shtext
+          and '"waitFor: " + err' in shtext,
+          "98260 launcher writes one receipt once after module live and UMH late-load, app polls briefly, and export is skipped neutrally when Shizuku is down",
+          "98260 single launcher receipt recovery or neutral export skip is incomplete")
     load_body = java_method_body(jtext, "private void loadProfilesAsync()")
     check("KernelProfiles.load(getAssets())" in load_body
           and "new Thread" in load_body and "runOnUiThread" in load_body,
@@ -710,12 +760,15 @@ def main():
     shell_test_text = SHELL_TESTS.read_text(encoding="utf-8")
     shell_test_markers = ("missing_profile_env", "unsupported_kernel",
                           "unsupported_manager_version", "parked_zombie",
-                          "wait_onesu_late_load", "OneSU late-load complete",
-                          "reboot_required", "rmg-umh-holder")
+                          "payload failed and parked before loading kernelsu",
+                          "result=parked", "wait_onesu_late_load",
+                          "OneSU late-load complete", "reboot_required",
+                          "rmg-umh-holder")
     missing_shell_tests = [m for m in shell_test_markers
                            if m not in shell_test_text]
     check(not missing_shell_tests,
-          "shell flow tests cover profile, kernel, manager, parked, late-load and reboot branches",
+          "shell flow tests cover profile, kernel, manager, parked marker, "
+          "payload parking, late-load and reboot branches",
           "shell flow tests miss: " + ", ".join(missing_shell_tests))
     check("first_pid_of()" in sctext and sctext.count("pidof") == 1
           and "pidof" not in rtext
@@ -909,9 +962,23 @@ def main():
             etext = endgame.read_text(encoding="utf-8", errors="replace")
             check('#include "profile_modules.h"' in etext
                   and "cve99491_profile_for_release" in etext
-                  and "cve99491_profile_allows_module" in etext,
-                  "endgame_s26u.c queries the generated profile tables",
-                  "endgame_s26u.c does not include/use profile_modules.h")
+                  and "cve99491_profile_allows_module" in etext
+                  and "write_app_receipt" in etext
+                  and etext.count("write_app_receipt();") == 2
+                  and "APP_PROOF \"CVE99491_APP_ROOT_PROOF\"" in etext
+                  and "late-load restart observed" in etext
+                  and "LATE_LOAD_WAIT_MS 45000L" in etext
+                  and "/proc/%s/cmdline" in etext
+                  and "elog(" in etext
+                  and "elog_reset" in etext
+                  and "/root.endgame.log" in etext
+                  and "escape_cgroups();" in etext
+                  and "cgroup escape writes" in etext
+                  and etext.count("parent_take_root()") >= 2
+                  and "cleanup runs without su" in etext
+                  and "su_cmd_timeout(\"id -u\"" in etext,
+                  "endgame_s26u.c queries profile tables, writes the 99491 receipt and caps late-load wait",
+                  "endgame_s26u.c misses profile tables, receipt write or late-load cap")
             allow_pos = etext.find("cve99491_profile_allows_module")
             load_pos = etext.find("SYS_finit_module")
             check(allow_pos >= 0 and load_pos >= 0 and allow_pos < load_pos,

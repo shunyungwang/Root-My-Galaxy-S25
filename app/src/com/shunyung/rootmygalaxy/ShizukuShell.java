@@ -29,9 +29,23 @@ final class ShizukuShell {
         return "'" + s.replace("'", "'\\''") + "'";
     }
 
+    private static IBinder liveBinder() {
+        try {
+            IBinder binder = Shizuku.getBinder();
+            if (binder != null && binder.pingBinder())
+                return binder;
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    static boolean isAvailable() {
+        return liveBinder() != null;
+    }
+
     static Process shellProcess(String cmd) throws Exception {
-        IBinder binder = Shizuku.getBinder();
-        if (binder == null || !binder.pingBinder())
+        IBinder binder = liveBinder();
+        if (binder == null)
             throw new IllegalStateException("Shizuku unavailable");
         IShizukuService service = IShizukuService.Stub.asInterface(new ShizukuBinderWrapper(binder));
         IRemoteProcess remote = service.newProcess(
@@ -118,7 +132,7 @@ final class ShizukuShell {
             exitLatch.await();
             Throwable err = waitError;
             if (err != null)
-                throw new RuntimeException("waitFor", err);
+                throw new RuntimeException("waitFor: " + err, err);
             return exitCode;
         }
 

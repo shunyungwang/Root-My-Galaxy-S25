@@ -64,6 +64,7 @@
     <string name="root_checking">偵測中…</string>
     <string name="root_rooted">已 Root</string>
     <string name="root_not_rooted">未 Root</string>
+    <string name="root_detail_receipt">KernelSU 已寫入 Root 收據 · Shizuku 未執行</string>
 
     <!-- 一鍵 Root 檢查 -->
     <string name="job_already_running_wait">已有任務正在執行，請稍候</string>
@@ -85,6 +86,7 @@
     <!-- 任務日誌 -->
     <string name="log_root_start">=== 一鍵 Root 開始 === 漏洞=%1$s 管理器=%2$s</string>
     <string name="root_done">Root 完成 — 已載入 SU 管理器</string>
+    <string name="module_recovery_wait">正在等待 KernelSU 模組完成載入…</string>
     <string name="root_failed_parked">Root 失敗，且啟動器保留了 zombie。請勿清理或再次執行。</string>
     <string name="root_failed">Root 失敗</string>
     <string name="run_failed_prefix">執行失敗：</string>
@@ -107,6 +109,7 @@
     <string name="export_done">日誌已匯出到 /sdcard/rootmygalaxy.log</string>
     <string name="export_failed_rc_prefix">日誌匯出失敗 rc=</string>
     <string name="export_failed_prefix">日誌匯出失敗：</string>
+    <string name="export_skipped_shizuku">已略過日誌匯出 — Shizuku 未執行</string>
     <string name="log_empty">日誌是空的</string>
     <string name="clipboard_unavailable">剪貼簿無法使用</string>
     <string name="copied_lines">已複製 %1$d 行</string>

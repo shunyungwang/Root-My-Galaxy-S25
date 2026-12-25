@@ -150,8 +150,9 @@ reset_fakes() {
     unset FAKE_UNAME_R FAKE_BOOT_ID FAKE_MODULES_FILE FAKE_INSTALLED_PKG \
           FAKE_APK_PATH FAKE_MANAGER_VERSION FAKE_MANAGER_VC FAKE_MANAGER_UID \
           FAKE_PID_VALUE FAKE_PID_SEQ FAKE_PID_STATE FAKE_AM_LOG FAKE_SLEEP_REAL \
+          FAKE_PAYLOAD_MODE \
           CVE_EXPLOIT_MODE CVE_MANAGER_PKG CVE_PROFILE_ENV CVE_KSU_MANAGER \
-          CVE_KSU_MANAGER_LIB CVE_KSU_MANAGER_APPID CVE99491_FLAVOR
+          CVE_KSU_MANAGER_LIB CVE_KSU_MANAGER_APPID CVE99491_FLAVOR CVE_RECEIPT_FILE
     export FAKE_BOOT_ID="test-boot-id"
     FAKE_MODULES_FILE="$TMP/modules-empty"
     : > "$FAKE_MODULES_FILE"
@@ -197,6 +198,40 @@ make_99491_work() {
     printf '#!/bin/sh\nexit 42\n' > "$WORK/s26u_99491"
     chmod 755 "$WORK/s26u_99491"
     : > "$WORK/libksud.so"
+}
+
+# Rebase only the fixed /data/local/tmp and /sdcard prefixes in a temp copy.
+rebase_run_sh() {
+    mkdir -p "$WORK/data-local-tmp/w" "$WORK/sdcard"
+    sed -e "s|/data/local/tmp|$WORK/data-local-tmp|g" \
+        -e "s|/sdcard|$WORK/sdcard|g" \
+        "$WORK/run.sh" > "$WORK/run_rebased.sh"
+    chmod +x "$WORK/run_rebased.sh"
+}
+
+install_fake_launcher() {
+    : > "$WORK/libmagicroot.so"
+    cat > "$WORK/magicroot" <<'EOF'
+#!/bin/sh
+if [ "${1:-}" = "payload" ] && [ "${FAKE_PAYLOAD_MODE:-}" = "park" ]; then
+    printf 'sam timer setup failed\nparking without reap (zombie held)\n' > "$4"
+    # Stay alive until run.sh observes the parking line.
+    exec "$REAL_SLEEP" 2
+fi
+exit 0
+EOF
+    chmod 755 "$WORK/magicroot"
+}
+
+# Common setup for tests that reach the 98260 payload stage.
+prepare_98260_run() {
+    reset_fakes
+    make_fixture_work
+    rebase_run_sh
+    install_fake_launcher
+    export FAKE_UNAME_R="$KERNEL_RELEASE"
+    set_manager_fakes
+    export CVE_MANAGER_PKG="$MGR_PKG"
 }
 
 run_with_fakes() {
@@ -250,9 +285,7 @@ expect_case "kernel release mismatch" 1 "FAIL=unsupported_kernel"
 reset_fakes
 make_work
 install_profile
-: > "$WORK/libmagicroot.so"
-printf '#!/bin/sh\nexit 0\n' > "$WORK/magicroot"
-chmod 755 "$WORK/magicroot"
+install_fake_launcher
 export FAKE_UNAME_R="$KERNEL_RELEASE"
 set_manager_fakes "0.0.0" "1"
 export CVE_MANAGER_PKG="$MGR_PKG"
@@ -318,23 +351,31 @@ run_with_fakes sh "$WORK/run_99491.sh"
 expect_case "reboot_required on live module mismatch" 42 "FAIL=reboot_required"
 
 # 8. 98260 timer holder from this boot forces reboot_required.
-# Rebase only the fixed /data/local/tmp and /sdcard prefixes in a temp copy.
-reset_fakes
-make_fixture_work
-mkdir -p "$WORK/data-local-tmp/w" "$WORK/sdcard"
-sed -e "s|/data/local/tmp|$WORK/data-local-tmp|g" \
-    -e "s|/sdcard|$WORK/sdcard|g" \
-    "$WORK/run.sh" > "$WORK/run_rebased.sh"
-: > "$WORK/libmagicroot.so"
-printf '#!/bin/sh\nexit 0\n' > "$WORK/magicroot"
-chmod 755 "$WORK/magicroot"
-export FAKE_UNAME_R="$KERNEL_RELEASE"
-set_manager_fakes
-export CVE_MANAGER_PKG="$MGR_PKG"
+prepare_98260_run
 printf '%s %s\n' "$FAKE_BOOT_ID" "$$" \
     > "$WORK/data-local-tmp/w/rmg-umh-holder"
 run_with_fakes sh "$WORK/run_rebased.sh"
 expect_case "98260 timer holder reboot_required" 1 "FAIL=reboot_required"
+
+# 9. Payload failure parking writes the same-boot PARKED marker and result.
+prepare_98260_run
+export FAKE_PAYLOAD_MODE="park"
+run_with_fakes sh "$WORK/run_rebased.sh"
+if [ "$RC" -ne 1 ]; then
+    fail "payload failure writes parked (rc=$RC expected=1)"
+elif [[ "$OUT" != *"payload failed and parked before loading kernelsu"* ]]; then
+    fail "payload failure writes parked (missing parking message)"
+elif [[ "$OUT" != *"FAIL=parked_zombie (payload failed before loading kernelsu"* ]]; then
+    fail "payload failure writes parked (missing FAIL=parked_zombie)"
+elif [ ! -f "$WORK/PARKED" ] || \
+     [ "$(cat "$WORK/PARKED")" != "$FAKE_BOOT_ID" ]; then
+    fail "payload failure writes parked (bad or missing PARKED marker)"
+elif ! grep -q '^result=parked$' "$WORK/result.env" || \
+     ! grep -q "^manager=$MGR_PKG$" "$WORK/result.env"; then
+    fail "payload failure writes parked (bad result.env)"
+else
+    pass "payload failure writes parked"
+fi
 
 echo
 if [ "$FAILS" -ne 0 ]; then

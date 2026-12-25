@@ -2419,6 +2419,9 @@ static int exploit_main(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+    signal(SIGHUP, SIG_IGN);
+    signal(SIGPIPE, SIG_IGN);
+    (void)setsid();
     if (argc > 1 && !strcmp(argv[1], "--live"))
         return s26u_live();
     if (argc > 1 && !strcmp(argv[1], "--ksu-get-appid"))

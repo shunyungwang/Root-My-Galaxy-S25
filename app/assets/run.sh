@@ -221,6 +221,7 @@ snapshot_logs() {
 # reboot the device. Wait until the manager restart has settled
 # (wait_onesu_late_load in shell_common.sh).
 export CVE98260_KSU_PACKAGE="$MGR"
+export CVE_98260_FLAVOR="$FLAVOR"
 MGR_PID_BEFORE=0
 if [ "$FLAVOR" = "onesu" ]; then
     MGR_PID_BEFORE=$(first_pid_of "$MGR")
@@ -245,6 +246,19 @@ flush_payload_log() {
         fi
     fi
     return 0
+}
+
+# OneSU writes its receipt only after wait_onesu_late_load and su verified.
+receipt_path_valid() {
+    case "${1:-}" in
+        /data/user/0/*/files/root.receipt|/data/data/*/files/root.receipt) return 0 ;;
+    esac
+    return 1
+}
+write_receipt_su() {
+    _wrs_path=${CVE_RECEIPT_FILE:-}
+    receipt_path_valid "$_wrs_path" || return 1
+    su -c "printf 'result=done\nmanager=$MGR\nproof=CVE98260_APP_ROOT_PROOF\n' > '$_wrs_path' && chmod 644 '$_wrs_path'" </dev/null >/dev/null 2>&1
 }
 
 START_TS=$(date +%s)
@@ -331,8 +345,10 @@ if [ "$parked_fail" = 1 ]; then
 fi
 
 if [ "$ok" = 1 ] && grep -q '^kernelsu ' /proc/modules; then
+    ONE_LATE_RC=0
     if [ "$FLAVOR" = "onesu" ]; then
         wait_onesu_late_load "$MGR" "$MGR_PID_BEFORE"
+        ONE_LATE_RC=$?
     fi
     echo "[umh] module live; probing su"
     OUT=$(su -c id 2>&1)
@@ -340,6 +356,9 @@ if [ "$ok" = 1 ] && grep -q '^kernelsu ' /proc/modules; then
     echo "su -c id: $OUT"
     if [ "$rc" -eq 0 ] && echo "$OUT" | grep -q 'u:r:ksu:s0'; then
         echo "[umh] su verified"
+        if [ "$FLAVOR" = "onesu" ] && [ "$ONE_LATE_RC" -eq 0 ]; then
+            write_receipt_su || true
+        fi
         result_write done "$MGR"
         exit 0
     fi
@@ -348,6 +367,10 @@ if [ "$ok" = 1 ] && grep -q '^kernelsu ' /proc/modules; then
         OUT=$(su -c id 2>&1)
         rc=$?
         echo "su -c id: $OUT"
+        if [ "$rc" -eq 0 ] && echo "$OUT" | grep -q 'u:r:ksu:s0' && \
+           [ "$FLAVOR" = "onesu" ] && [ "$ONE_LATE_RC" -eq 0 ]; then
+            write_receipt_su || true
+        fi
     fi
     result_write done "$MGR"
     exit 0

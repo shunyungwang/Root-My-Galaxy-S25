@@ -64,6 +64,7 @@
     <string name="root_checking">Checking…</string>
     <string name="root_rooted">Rooted</string>
     <string name="root_not_rooted">Not rooted</string>
+    <string name="root_detail_receipt">KernelSU root receipt · Shizuku unavailable</string>
 
     <!-- One-tap root checks -->
     <string name="job_already_running_wait">A job is already running, please wait</string>
@@ -85,6 +86,7 @@
     <!-- Job logs -->
     <string name="log_root_start">=== One-Tap Root started === exploit=%1$s manager=%2$s</string>
     <string name="root_done">Root complete — SU manager loaded</string>
+    <string name="module_recovery_wait">Waiting for the KernelSU module to finish loading…</string>
     <string name="root_failed_parked">Root failed and a launcher kept a zombie. Do not clean or run again.</string>
     <string name="root_failed">Root failed</string>
     <string name="run_failed_prefix">"Run failed: "</string>
@@ -107,6 +109,7 @@
     <string name="export_done">Log exported to /sdcard/rootmygalaxy.log</string>
     <string name="export_failed_rc_prefix">Log export failed rc=</string>
     <string name="export_failed_prefix">"Log export failed: "</string>
+    <string name="export_skipped_shizuku">Log export skipped — Shizuku is not running</string>
     <string name="log_empty">Log is empty</string>
     <string name="clipboard_unavailable">Clipboard unavailable</string>
     <string name="copied_lines">Copied %1$d lines</string>

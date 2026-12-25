@@ -26,6 +26,7 @@ import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -50,6 +51,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -73,6 +75,11 @@ public class MainActivity extends Activity {
     // The SU manager catalog (flavors, packages, version rules) is generated
     // into Managers.java from app/assets/profiles/managers.json.
     private static final int REQ_SHIZUKU = 1001;
+    private static final long MODULE_RECOVERY_TIMEOUT_MS = 20_000L;
+    private static final long MODULE_RECOVERY_TIMEOUT_99491_MS = 90_000L;
+    private static final long MODULE_RECOVERY_TIMEOUT_ONSU_MS = 75_000L;
+    private static final long MODULE_RECOVERY_POLL_MS = 250L;
+    private static final String ENDGAME_LOG_NAME = "root.endgame.log";
 
     // Palette — dark neutral.
     private static final int BG = 0xFF0D1014;
@@ -969,7 +976,7 @@ public class MainActivity extends Activity {
             try {
                 boolean shizukuShell;
                 try {
-                    shizukuShell = Shizuku.pingBinder()
+                    shizukuShell = ShizukuShell.isAvailable()
                             && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
                 } catch (Throwable e) {
                     shizukuShell = false;
@@ -985,6 +992,10 @@ public class MainActivity extends Activity {
                     rooted = true;
                     String ctx = contextOf(out);
                     detail = ctx.isEmpty() ? "uid=0" : "uid=0 · " + ctx;
+                } else if (!shizukuShell
+                        && isReceiptFromCurrentBoot(recoveryReceiptFile())) {
+                    rooted = true;
+                    detail = s(R.string.root_detail_receipt);
                 }
             } catch (Throwable e) {
                 rooted = false;
@@ -1001,6 +1012,77 @@ public class MainActivity extends Activity {
                     postRootStatus(s(R.string.root_not_rooted), ERROR, "");
             });
         }, "rootmygalaxy-root-check").start();
+    }
+
+    /** Receipt in the app's private files dir; readable without Shizuku. */
+    private File recoveryReceiptFile() {
+        try {
+            File dir = getFilesDir();
+            return dir == null ? null : new File(dir, "root.receipt");
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /** Clears any old receipt and endgame log before a run. */
+    private File prepareRecoveryReceipt() {
+        File file = recoveryReceiptFile();
+        if (file == null)
+            return null;
+        try {
+            File dir = getFilesDir();
+            if (dir != null) {
+                File elog = new File(dir, ENDGAME_LOG_NAME);
+                if (elog.exists())
+                    elog.delete();
+            }
+            if (file.exists() && !file.delete())
+                return null;
+            return file;
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    private static boolean isReceiptFromCurrentBoot(File file) {
+        if (!hasRecoveryReceipt(file))
+            return false;
+        long bootWallMs = System.currentTimeMillis() - SystemClock.elapsedRealtime();
+        return file.lastModified() >= bootWallMs - 10_000L;
+    }
+
+    private static boolean hasRecoveryReceipt(File file) {
+        if (file == null || !file.isFile())
+            return false;
+        try {
+            if (file.length() > 4096L)
+                return false;
+            String text = new String(Files.readAllBytes(file.toPath()),
+                    StandardCharsets.UTF_8);
+            return text.contains("proof=CVE98260_APP_ROOT_PROOF")
+                    || text.contains("proof=CVE99491_APP_ROOT_PROOF");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Polls for the private receipt written by the 98260 launcher, run.sh
+     * (OneSU) or the 99491 endgame; completes immediately when it appears.
+     */
+    private static boolean waitForRecoveryReceipt(File receipt, long timeoutMs) {
+        long deadline = System.nanoTime() + timeoutMs * 1_000_000L;
+        while (!hasRecoveryReceipt(receipt)) {
+            if (System.nanoTime() >= deadline)
+                return false;
+            try {
+                Thread.sleep(MODULE_RECOVERY_POLL_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String localRootProbe() {
@@ -1152,6 +1234,8 @@ public class MainActivity extends Activity {
         boolean started = JobController.start(this, JobController.Kind.RUN,
                 "rootmygalaxy-oneclick", () -> {
                     boolean failed = false;
+                    boolean runStarted = false;
+                    File receipt = prepareRecoveryReceipt();
                     try {
                         RunHistory.saveResult(this, RunHistory.STATUS_RUNNING,
                                 mode, mgrPkg, -1, "");
@@ -1173,6 +1257,9 @@ public class MainActivity extends Activity {
                                     .append(ShizukuShell.shellQuote(AssetDeployer.WORK + "/"
                                             + profilesNow.envAssetPath(profileNow)));
                         }
+                        if (receipt != null)
+                            env.append(" CVE_RECEIPT_FILE=")
+                                    .append(ShizukuShell.shellQuote(receipt.getAbsolutePath()));
                         if ("99491".equals(mode)) {
                             env.append(" CVE_KSU_MANAGER=").append(ShizukuShell.shellQuote(mgrPkg));
                             env.append(" CVE99491_MANAGER=").append(ShizukuShell.shellQuote(mgrPkg));
@@ -1191,6 +1278,7 @@ public class MainActivity extends Activity {
                                 + " || exit 9; " + env + " sh run.sh "
                                 + ShizukuShell.shellQuote(so) + " 2>&1";
                         Process p = ShizukuShell.shellProcess(cmd);
+                        runStarted = true;
                         try (BufferedReader r = new BufferedReader(
                                 new InputStreamReader(p.getInputStream(), "UTF-8"))) {
                             String line;
@@ -1231,11 +1319,35 @@ public class MainActivity extends Activity {
                             failed = true;
                         }
                     } catch (Throwable e) {
-                        failed = true;
-                        RunHistory.saveResult(this, RunHistory.STATUS_ERROR,
-                                mode, mgrPkg, -1, String.valueOf(e));
-                        // Log before exporting so the exported log includes the error.
-                        log(s(R.string.run_failed_prefix) + e);
+                        boolean recovered = false;
+                        if (runStarted && receipt != null) {
+                            log(s(R.string.module_recovery_wait));
+                            long receiptTimeoutMs;
+                            if ("99491".equals(mode))
+                                receiptTimeoutMs = MODULE_RECOVERY_TIMEOUT_99491_MS;
+                            else if ("onesu".equals(Managers.flavorOfPackage(mgrPkg)))
+                                receiptTimeoutMs = MODULE_RECOVERY_TIMEOUT_ONSU_MS;
+                            else
+                                receiptTimeoutMs = MODULE_RECOVERY_TIMEOUT_MS;
+                            if (waitForRecoveryReceipt(receipt, receiptTimeoutMs)) {
+                                recovered = true;
+                                String used = Managers.AUTO.equals(mgrPkg)
+                                        ? resolveManagerPkg(Managers.AUTO) : mgrPkg;
+                                if (used == null || used.isEmpty())
+                                    used = mgrPkg;
+                                RunHistory.saveResult(this, RunHistory.STATUS_DONE,
+                                        mode, used, 0, "");
+                                log(s(R.string.root_done));
+                                launchManager(used);
+                            }
+                        }
+                        if (!recovered) {
+                            failed = true;
+                            RunHistory.saveResult(this, RunHistory.STATUS_ERROR,
+                                    mode, mgrPkg, -1, String.valueOf(e));
+                            // Log before exporting so the exported log includes the error.
+                            log(s(R.string.run_failed_prefix) + e);
+                        }
                     } finally {
                         exportLogToSdcard();
                         if (failed)
@@ -1508,6 +1620,10 @@ public class MainActivity extends Activity {
     }
 
     private void exportLogToSdcard() {
+        if (!ShizukuShell.isAvailable()) {
+            log(s(R.string.export_skipped_shizuku));
+            return;
+        }
         final String uiLog = joinLines(JobController.lines());
         new Thread(() -> {
             try {
@@ -1528,7 +1644,10 @@ public class MainActivity extends Activity {
                 else
                     log(s(R.string.export_failed_rc_prefix) + rc);
             } catch (Throwable e) {
-                log(s(R.string.export_failed_prefix) + e);
+                if (!ShizukuShell.isAvailable())
+                    log(s(R.string.export_skipped_shizuku));
+                else
+                    log(s(R.string.export_failed_prefix) + e);
             }
         }, "rootmygalaxy-export").start();
     }

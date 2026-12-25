@@ -39,7 +39,7 @@ android15-6.6 模組（OneSU Manager、KernelSU v3.3.2 或 KernelSU-Next）。
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases)，
 不提交到 git。
 
-SHA-256：`c924b868cabfb5fcd0a87afe4f3ba38d89eb91a267e7abd2a05776a200328116`
+SHA-256：`32971058d1391f7f8707519438205e7e98b1ccef4e707338faa4a71dc5b2e4be`
 
 版本說明與實機測試狀態：[`CHANGELOG.md`](CHANGELOG.md)。
 
@@ -115,11 +115,23 @@ Enforcing SELinux。KernelSU v3.3.2 的 Samsung 模組另在 `ksu_lsm_hook()`
 在 `late-load` 尚未套用完階段時啟動而當機或重啟。98260 SamTimer payload 在 marker 候選頁 burst miss 時會對同一候選頁最多重試
 3 次；若 payload 在模組載入前失敗並保留 zombie（例如 `marker pfn verify failed`），
 `run.sh` 會立即在 `result.env` 寫入 `result=parked` 並輸出 `FAIL=parked_zombie`，
-不再等待 600 秒，並要求重新開機後再試。較早版本曾以 KernelSU v3.3.2 在實機測試 CVE-2026-98260 和
-CVE-2026-99491 兩個漏洞；OneSU Manager 支援、上述修正（含 KernelSU v3.3.2 的
-`selinux_inode_setxattr` kprobe 備援）、移除 KernelSU v3.3.1 與 BakaSU／ReSukiSU
-支援，以及本次重建的 v2.1.1 APK 尚未實機測試，其他 99491 管理器配對也尚未
-實機驗證。
+不再等待 600 秒，並要求重新開機後再試。啟動器父程序會另開 session 存活；
+`/proc/modules` 出現 `kernelsu` 後，它用 GRANT_ROOT 取得 root 並移出 Shizuku 的 cgroup，
+本次 UMH late-load 的 `outer_rc=` 標記出現後，直接以 root 把收據寫入 App 私有檔案目錄
+（GRANT_ROOT 失敗才退回一次 `su` 呼叫）。99491 的程式會在 late-load 完成檢查後寫入同類收據，
+並忽略 SIGHUP/SIGPIPE 以在 Shizuku 停止後繼續執行；收據只在完整 root 驗證與清理完成後才寫入。
+KernelSU Next 的 `late-load` 會在背景執行，99491 以 `/proc/*/cmdline` 比對套件名稱，
+最多等 45 秒讓管理器重啟（等待期間不呼叫 `su`），並把進度寫入 App 私有的
+`root.endgame.log`（診斷報告會顯示）。
+98260 使用 OneSU 時，啟動器不寫收據，改由 `run.sh` 在 `wait_onesu_late_load` 與 `su`
+驗證都成功後才寫入；OneSU 最多等 75 秒，KSUN 維持 20 秒快速流程。App 每 250ms 檢查收據，
+99491 最多等 90 秒，一看到收據就立即完成，沒有固定 15 秒穩定期。Shizuku 未執行時，日誌匯出會以中性訊息略過，不再顯示失敗。
+較早版本曾以 KernelSU v3.3.2 在實機測試 CVE-2026-98260 和 CVE-2026-99491 兩個漏洞。
+2026-12-25 在 SM-S9380 上以 KernelSU Next v3.4.2 第一次執行成功測試兩個漏洞
+（98260 使用本 APK，99491 使用整理前的較早建置）。OneSU Manager 支援、上述修正
+（含 KernelSU v3.3.2 的 `selinux_inode_setxattr` kprobe 備援）、移除 KernelSU v3.3.1
+與 BakaSU／ReSukiSU 支援、99491 原始碼整理後重建的二進位，以及其他 99491 管理器配對
+尚未實機驗證。
 
 ## 使用方式
 

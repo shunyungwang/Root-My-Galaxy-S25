@@ -39,7 +39,7 @@ Signed APK: `RootMyGalaxy-S25-v2.1.1.apk`, attached to
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases).
 Release APKs are not committed to git.
 
-SHA-256: `c924b868cabfb5fcd0a87afe4f3ba38d89eb91a267e7abd2a05776a200328116`
+SHA-256: `32971058d1391f7f8707519438205e7e98b1ccef4e707338faa4a71dc5b2e4be`
 
 Release notes and device-test status: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -131,13 +131,30 @@ candidate after a burst miss. If the payload fails and parks a zombie before
 loading the module (for example `marker pfn verify failed`), `run.sh` now
 writes `result=parked` to `result.env` and prints `FAIL=parked_zombie`
 immediately instead of waiting 600s, and requires a reboot before another
-attempt. An earlier build was device-tested
+attempt. The launcher parent detaches into its own session. When `kernelsu`
+appears in `/proc/modules`, it takes root through GRANT_ROOT, moves itself out
+of the Shizuku session cgroup, and after this run's UMH late-load `outer_rc=`
+marker appears writes a private receipt into the app's files directory directly
+as root (one `su` fallback call if GRANT_ROOT fails). The 99491 binary writes the same kind of
+receipt after its late-load completion check and ignores SIGHUP/SIGPIPE so it
+survives Shizuku stopping. KernelSU Next `late-load` daemonizes, so 99491 waits
+up to 45s for the manager restart by matching the package in `/proc/*/cmdline`
+without running `su`, and logs its progress to the app-private
+`root.endgame.log` (shown in diagnostics). The 99491 receipt is written only after the full verification and cleanup
+finish. For 98260 with OneSU, the launcher skips the receipt and `run.sh` writes it
+only after `wait_onesu_late_load` and `su` verification succeed; the app waits
+up to 75s for OneSU and 20s for KSUN. The app polls for the receipt every
+250ms (up to 90s for 99491) and completes immediately when it appears, with no
+fixed 15s settle window. When Shizuku is not running, log export is skipped with a neutral
+message instead of a failure line. An earlier build was device-tested
 with KernelSU v3.3.2 on both exploits (CVE-2026-98260 and CVE-2026-99491).
-The OneSU Manager support, the fixes above (including the KernelSU v3.3.2
-`selinux_inode_setxattr` kprobe fallback), the removal of KernelSU v3.3.1
-and BakaSU / ReSukiSU support, and this rebuilt v2.1.1 APK have not been
-tested on a real device yet; the other 99491 manager pairs are not yet
-device-tested.
+On 2026-12-25, first-run success on SM-S9380 was observed with KernelSU Next
+v3.4.2 for CVE-2026-98260 (this APK) and CVE-2026-99491 (an earlier build of
+the same changes). The OneSU Manager support, the fixes above (including the
+KernelSU v3.3.2 `selinux_inode_setxattr` kprobe fallback), the removal of
+KernelSU v3.3.1 and BakaSU / ReSukiSU support, the rebuilt 99491 binary after
+its source cleanup, and the other 99491 manager pairs have not been tested on
+a real device yet.
 
 ## Usage
 
