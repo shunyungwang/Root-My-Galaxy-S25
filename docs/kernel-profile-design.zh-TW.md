@@ -1,5 +1,10 @@
 # 核心資料設定檔化設計
 
+> **歷史設計文件。** 本頁記錄當初把核心資料改成設定檔的設計與遷移計畫。
+> 部分欄位名稱與檔案路徑已不再適用。目前的結構與流程請見
+> `README.zh-TW.md`、`docs/system-update.zh-TW.md` 與
+> `docs/add-manager-version.zh-TW.md`。
+
 本文件定義「把核心資料改成可擴充設定檔」的欄位、需要修改的檔案與遷移步驟。
 狀態：已於 2026-12-20 完成實作（7 個遷移步驟）。設定檔在
 `app/assets/profiles/`，產生器為 `scripts/gen_profiles.py`。與原設計不同的

@@ -1,5 +1,10 @@
 # Kernel profile configuration design
 
+> **Historical design document.** This page records the original design and
+> migration plan for moving kernel data to profile files. Some field names and
+> file paths are no longer current. For the current layout and workflow, see
+> `README.md`, `docs/system-update.md` and `docs/add-manager-version.md`.
+
 This file defines the fields, files to change, and migration steps for the
 "move kernel data to extensible profile files" work. Status: implemented on
 2026-12-20 (all 7 migration steps). Profiles are in `app/assets/profiles/`

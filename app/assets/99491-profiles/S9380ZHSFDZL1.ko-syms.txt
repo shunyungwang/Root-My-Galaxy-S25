@@ -4,7 +4,7 @@
 # note: union of undefined symbols for the OneSU Manager android15-6.6 module and the
 #   Root My Galaxy S9380 kdp KernelSU v3.3.2 / KernelSU-Next v3.4.2
 #   android15-6.6 modules, plus init_cred for the track_throne fallback patch;
-#   link-time VAs from S9380 boot.img (S25/symbols.json); ko_patch adds the boot slide
+#   link-time VAs from S9380 boot.img (poc/99491/symbols/S9380ZHSFDZL1.json); ko_patch adds the boot slide
 ___ratelimit ffffffc081141884
 __alloc_pages ffffffc08035f310
 __arch_copy_from_user ffffffc081122700
