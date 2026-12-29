@@ -87,6 +87,9 @@
     <string name="log_root_start">=== 一鍵 Root 開始 === 漏洞=%1$s 管理器=%2$s</string>
     <string name="root_done">Root 完成 — 已載入 SU 管理器</string>
     <string name="module_recovery_wait">正在等待 KernelSU 模組完成載入…</string>
+    <string name="root_unverified_after_shizuku_stop">Root 結果未確認：Shizuku 在 late-load 期間終止。本開機請勿再次執行 98260；請開啟 KernelSU 或重新啟動 Shizuku 確認。</string>
+    <string name="root_recovered_after_shizuku_stop">Shizuku 終止後已確認 Root 成功 — 上次執行結果已更新為完成。</string>
+    <string name="root_recovered_by_probe">Root 已由 probe 確認成功 — 本次執行已完成。</string>
     <string name="root_failed_parked">Root 失敗，且啟動器保留了 zombie。請勿清理或再次執行。</string>
     <string name="root_failed">Root 失敗</string>
     <string name="run_failed_prefix">執行失敗：</string>
@@ -102,7 +105,7 @@
     <string name="switched_98260">已切換到 CVE-2026-98260</string>
 
     <!-- 清理對話框 -->
-    <string name="clean_confirm_message">移除 %1$s 內的暫存檔案。\n若仍有暫停的啟動器或漏洞程序，腳本會拒絕清理。切勿強制終止暫停的啟動器。要繼續嗎？</string>
+    <string name="clean_confirm_message">移除 %1$s 內已部署的檔案，以及其他 /data/local/tmp 下的 Root 暫存檔案與 /sdcard/timeroot.log。\n若仍有暫停的啟動器或漏洞程序，腳本會拒絕清理。切勿強制終止暫停的啟動器。要繼續嗎？</string>
     <string name="clean_confirm_button">清理</string>
 
     <!-- 日誌匯出與複製 -->
@@ -120,6 +123,7 @@
     <string name="result_status_failed">Root 失敗</string>
     <string name="result_status_parked">Root 失敗（parked）</string>
     <string name="result_status_running">執行中或未完成</string>
+    <string name="result_status_unverified">Root 未確認 — Shizuku 在 late-load 期間終止</string>
     <string name="result_status_error">執行錯誤</string>
     <string name="result_status_clean_ok">清理完成</string>
     <string name="result_status_clean_failed">清理失敗</string>

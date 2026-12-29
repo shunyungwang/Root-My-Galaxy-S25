@@ -15,6 +15,10 @@ import java.util.Locale;
 final class Strings {
     static final String PREFS = "rootmygalaxy";
     private static final String PREF_LANG = "lang";
+    // One localized context per language; building one on every lookup is
+    // wasteful (applyLanguage alone resolves more than a dozen strings).
+    private static volatile Context enContext;
+    private static volatile Context zhContext;
 
     private Strings() {
     }
@@ -31,12 +35,27 @@ final class Strings {
     }
 
     static String get(Context context, int resId, Object... args) {
-        Configuration config = new Configuration(
-                context.getResources().getConfiguration());
-        config.setLocale(Locale.forLanguageTag(
-                "zh".equals(lang(context)) ? "zh-TW" : "en"));
-        Context localized = context.createConfigurationContext(config);
+        Context localized = localizedContext(context);
         return args.length == 0 ? localized.getString(resId)
                 : localized.getString(resId, args);
+    }
+
+    private static Context localizedContext(Context context) {
+        boolean zh = "zh".equals(lang(context));
+        Context cached = zh ? zhContext : enContext;
+        if (cached != null)
+            return cached;
+        Configuration config = new Configuration(
+                context.getResources().getConfiguration());
+        config.setLocale(Locale.forLanguageTag(zh ? "zh-TW" : "en"));
+        Context base = context.getApplicationContext();
+        if (base == null)
+            base = context;
+        cached = base.createConfigurationContext(config);
+        if (zh)
+            zhContext = cached;
+        else
+            enContext = cached;
+        return cached;
     }
 }

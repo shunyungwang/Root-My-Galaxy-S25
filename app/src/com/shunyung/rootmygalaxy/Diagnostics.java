@@ -89,6 +89,10 @@ final class Diagnostics {
         try {
             File rf = new File(context.getFilesDir(), "root.receipt");
             if (!rf.isFile()) {
+                File edir = context.getExternalFilesDir(null);
+                rf = edir == null ? null : new File(edir, "root.receipt");
+            }
+            if (rf == null || !rf.isFile()) {
                 out.append("  missing\n");
             } else {
                 String txt = new String(Files.readAllBytes(rf.toPath()),

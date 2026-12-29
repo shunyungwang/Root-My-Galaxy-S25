@@ -35,16 +35,16 @@ android15-6.6 模組（OneSU Manager、KernelSU v3.3.2 或 KernelSU-Next）。
 
 ## APK
 
-已簽章 APK：`RootMyGalaxy-S25-v2.1.2.apk`，放在
+已簽章 APK：`RootMyGalaxy-S25-v2.1.3.apk`，放在
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases)，
 不提交到 git。
 
-SHA-256：`016216e7a0f8ecc9e04b20bcef498bacacc8a8ea498e78cf62ece85deb9ef0c8`
+SHA-256：`8c1dc8baa8a67650d39b7a2f8af97a9a091e10c6d59b823bfcfe909a0c6f102e`
 
 版本說明與實機測試狀態：[`CHANGELOG.md`](CHANGELOG.md)。
 
 - 套件：`com.shunyung.rootmygalaxy.s25`
-- 應用程式名稱：`Root My Galaxy`（版本 2.1.2）
+- 應用程式名稱：`Root My Galaxy`（版本 2.1.3）
 - 介面語言：預設英文，右上角可切換繁體中文
 - 介面：深色系，含狀態卡、分開的 Root 狀態與 Shizuku 狀態、漏洞選單、SU 管理器選單、主要按鈕與執行日誌；上次執行結果與日誌在重開 App 後仍保留，失敗時可產生已遮罩敏感資料的診斷包（核心、管理器、模組、SELinux 與日誌尾段）並複製或分享
 - Root 成功後自動開啟所選的 SU 管理器
@@ -72,7 +72,7 @@ SamTimer payload（`cve-2026-98260-app.so`）：timer UAF → pipe 讀寫 → fa
 work → `call_usermodehelper` → `uhexec` → 配對 KSud late-load；只使用
 Root My Galaxy 提供的配對 `ksud` 資產，其中 OneSU Manager 資產
 （`ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`）內嵌以 OneSU-Manager v1.0 編譯的
-S9380 模組。本 v2.1.2 建置的模組以官方 OneSU Manager v1.0 APK 憑證建置
+S9380 模組。本建置的模組以官方 OneSU Manager v1.0 APK 憑證建置
 （大小 `0x358`、SHA-256
 `bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`），讓
 `track_throne()` 能將 `one.su.kernelsu` 登記為管理器；上游 OneSU Kbuild
@@ -115,17 +115,13 @@ Enforcing SELinux。KernelSU v3.3.2 的 Samsung 模組另在 `ksu_lsm_hook()`
 在 `late-load` 尚未套用完階段時啟動而當機或重啟。98260 SamTimer payload 在 marker 候選頁 burst miss 時會對同一候選頁最多重試
 3 次；若 payload 在模組載入前失敗並保留 zombie（例如 `marker pfn verify failed`），
 `run.sh` 會立即在 `result.env` 寫入 `result=parked` 並輸出 `FAIL=parked_zombie`，
-不再等待 600 秒，並要求重新開機後再試。啟動器父程序會另開 session 存活；
-`/proc/modules` 出現 `kernelsu` 後，它用 GRANT_ROOT 取得 root 並移出 Shizuku 的 cgroup，
-本次 UMH late-load 的 `outer_rc=` 標記出現後，直接以 root 把收據寫入 App 私有檔案目錄
-（GRANT_ROOT 失敗才退回一次 `su` 呼叫）。99491 的程式會在 late-load 完成檢查後寫入同類收據，
-並忽略 SIGHUP/SIGPIPE 以在 Shizuku 停止後繼續執行；收據只在完整 root 驗證與清理完成後才寫入。
-KernelSU Next 的 `late-load` 會在背景執行，99491 以 `/proc/*/cmdline` 比對套件名稱，
-最多等 45 秒讓管理器重啟（等待期間不呼叫 `su`），並把進度寫入 App 私有的
-`root.endgame.log`（診斷報告會顯示）。
-98260 使用 OneSU 時，啟動器不寫收據，改由 `run.sh` 在 `wait_onesu_late_load` 與 `su`
-驗證都成功後才寫入；OneSU 最多等 75 秒，KSUN 維持 20 秒快速流程。App 每 250ms 檢查收據，
-99491 最多等 90 秒，一看到收據就立即完成，沒有固定 15 秒穩定期。Shizuku 未執行時，日誌匯出會以中性訊息略過，不再顯示失敗。
+不再等待 600 秒，並要求重新開機後再試。啟動器父程序會另開 session 存活；`/proc/modules` 的 `kernelsu` 檢查由 shell context 的啟動器與 `run.sh` 執行，不是 App 程序。
+本次 UMH late-load 的 `outer_rc=` 標記出現且 `kernelsu` 已載入後，啟動器先直接寫入 App 外部專屬檔案的 `root.receipt`（shell 權限可寫，不需要 `su`）；
+失敗時每 500ms 重試一次：用 GRANT_ROOT 取得 root 並嘗試移出 cgroup、直接寫私有收據、再退回有逾時的 `su` 呼叫（先降回原 shell uid），直到成功或 payload 子程序結束後 60 秒逾時。
+啟動器會等 payload 子程序結束才退出，避免 `run.sh` 在 proof 出現前誤判失敗。
+99491 的程式在 late-load 完成檢查後寫入收據，忽略 SIGHUP/SIGPIPE 以在 Shizuku 停止後繼續執行，並以 `/proc/*/cmdline` 比對套件名稱，最多等 45 秒讓管理器重啟（等待期間不呼叫 `su`），進度寫入 App 私有的 `root.endgame.log`；收據只在完整 root 驗證與清理完成後才寫入。
+98260 使用 OneSU 時，啟動器不寫收據，改由 `run.sh` 在 `wait_onesu_late_load` 與 `su` 驗證都成功後才寫入；OneSU 最多等 75 秒，KSUN 最多等 90 秒（涵蓋 KernelSU Next late-load 的 35 秒階段視窗）。
+App 每 250ms 輪詢內外兩個收據位置，任一出現就立即完成並開啟管理器，沒有固定 15 秒穩定期；若 Shizuku 在 late-load 期間終止且沒有收據，該次執行記為未確認而非錯誤，`run.sh` 回報失敗但 root probe 確認成功時仍會完成，之後 root 狀態檢查也會把同一次開機的未確認或 98260 失敗結果更新為完成。Shizuku 未執行時，日誌匯出會以中性訊息略過，不再顯示失敗。
 較早版本曾以 KernelSU v3.3.2 在實機測試 CVE-2026-98260 和 CVE-2026-99491 兩個漏洞。
 2026-12-25 在 SM-S9380 上以 KernelSU Next v3.4.2 第一次執行成功測試兩個漏洞
 （98260 使用本 APK，99491 使用整理前的較早建置）。OneSU Manager 支援、上述修正
@@ -137,7 +133,7 @@ KernelSU Next 的 `late-load` 會在背景執行，99491 以 `/proc/*/cmdline` �
 
 1. 安裝並啟動 Shizuku（ADB 或無線偵錯授權）。
 2. 安裝支援的 SU 管理器 APK（OneSU Manager v1.0、KernelSU v3.3.2、KernelSU-Next v3.4.2）。
-3. 安裝 `RootMyGalaxy-S25-v2.1.2.apk`。
+3. 安裝 `RootMyGalaxy-S25-v2.1.3.apk`。
 4. 開啟 Root My Galaxy，選擇漏洞（98260 或 99491）與管理器，按「一鍵 Root」。
 5. 授權 Shizuku 後，流程會自動部署資產、提權、載入模組並開啟管理器。
 
@@ -177,7 +173,7 @@ bash scripts/release_apk.sh
 只執行 `bash build_apk.sh` 會先檢查版本檔是否同步，再建置 APK。
 
 輸出：`dist/RootMyGalaxy-S25-v<versionName>.apk`（目前為
-`dist/RootMyGalaxy-S25-v2.1.2.apk`）
+`dist/RootMyGalaxy-S25-v2.1.3.apk`）
 
 `build_apk.sh` 會用 `scripts/rebuild_s26u.sh` 重建 99491 執行檔，且只在重建
 結果不同時取代 `app/assets/s26u_99491`。`ko_patch.c` 在 `-DKO_PATCH_NO_MAIN`

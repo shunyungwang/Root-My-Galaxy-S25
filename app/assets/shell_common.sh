@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # SPDX-License-Identifier: MIT
 # Shared shell helpers for run.sh and run_99491.sh: key=value result file,
-# OneSU late-load wait and bounded process-exit wait.
+# log redaction, OneSU late-load wait and bounded process-exit wait.
 
 RESULT_FILE=""
 
@@ -44,6 +44,17 @@ wait_pid_exit() {
     return 0
 }
 
+# su_id_probe: run a bounded "su -c id" (3s when timeout exists) with stdin
+# from /dev/null so an SU prompt cannot hang the runner.  Prints the command
+# output and returns the su exit status.
+su_id_probe() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 3 su -c id </dev/null 2>&1
+    else
+        su -c id </dev/null 2>&1
+    fi
+}
+
 # wait_onesu_late_load MANAGER [PID_BEFORE]: wait for the OneSU late-load
 # manager restart and a stable pid.  Returns 1 (and stops the manager) when
 # the restart is not observed within 60 seconds.
@@ -79,4 +90,17 @@ wait_onesu_late_load() {
     echo "[ksu] OneSU late-load completion not observed; stopping manager before launch"
     am force-stop "$_wol_mgr" >/dev/null 2>&1 || true
     return 1
+}
+
+# redact_log: read stdin and mask personal/device identifiers with the same
+# categories as Diagnostics.redact (Bearer and credential values, serial/
+# android_id/IMEI/MEID values, emails, MAC and IPv4 addresses).
+redact_log() {
+    sed -E \
+        -e 's/(^|[^A-Za-z0-9_])[Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+[^[:space:]]+/\1Bearer <redacted>/g' \
+        -e 's/(^|[^A-Za-z0-9_])([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd]|[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn])([[:space:]]*[:=][[:space:]]*)[^[:space:]]+/\1\2\3<redacted>/g' \
+        -e 's/(^|[^A-Za-z0-9_])([Ss][Ee][Rr][Ii][Aa][Ll]|[Ss][Ee][Rr][Ii][Aa][Ll][Nn][Oo]|[Ss][Ee][Rr][Ii][Aa][Ll][Nn][Uu][Mm][Bb][Ee][Rr]|[Aa][Nn][Dd][Rr][Oo][Ii][Dd][_-]?[Ii][Dd]|[Ii][Mm][Ee][Ii]|[Mm][Ee][Ii][Dd])([[:space:]]*[:=][[:space:]]*)[^[:space:]]+/\1\2\3<redacted>/g' \
+        -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted-email>/g' \
+        -e 's/(^|[^0-9A-Fa-f])([0-9A-Fa-f][0-9A-Fa-f]:){5}[0-9A-Fa-f][0-9A-Fa-f]/\1<redacted-mac>/g' \
+        -e 's/(^|[^0-9])([0-9]{1,3}\.){3}[0-9]{1,3}/\1<redacted-ip>/g'
 }

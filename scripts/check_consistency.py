@@ -79,6 +79,87 @@ def ok(msg):
     print("[OK] " + msg)
 
 
+def tmp_paths_in(text):
+    """Return the /data/local/tmp paths mentioned in shell, C or binary text."""
+    paths = set()
+    for m in re.finditer(r"/data/local/tmp/[A-Za-z0-9._%/-]+", text):
+        path = m.group(0).rstrip(".,;:)")
+        if path and path != "/data/local/tmp":
+            paths.add(path)
+    return paths
+
+
+def shell_rm_targets(text):
+    """Return the rm targets in clean.sh with simple T/W variable expansion."""
+    lines = []
+    pending = ""
+    for line in text.splitlines():
+        if line.endswith("\\"):
+            pending += line[:-1] + " "
+        else:
+            lines.append(pending + line)
+            pending = ""
+    if pending:
+        lines.append(pending)
+    values = {}
+    var_re = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?")
+    for line in lines:
+        m = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)=(\S+)\s*$", line)
+        if not m:
+            continue
+        val = m.group(2).replace('"', "").replace("'", "")
+        for _ in range(3):
+            val = var_re.sub(lambda mm: values.get(mm.group(1), mm.group(0)), val)
+        values[m.group(1)] = val
+    def expand(raw):
+        tok = raw.replace('"', "").replace("'", "")
+        for _ in range(3):
+            tok = var_re.sub(lambda mm: values.get(mm.group(1), mm.group(0)), tok)
+        return tok
+
+    targets = set()
+    for idx, line in enumerate(lines):
+        m = re.match(r"\s*rm\s+-(?:rf|f)\s+(.*)$", line)
+        if m:
+            for raw in m.group(1).split():
+                targets.add(expand(raw))
+            continue
+        # A for-loop over a glob that runs rm on the loop variable removes
+        # every matching path (clean.sh keeps the current-boot marker by
+        # skipping it inside the loop), so count the glob as a target.
+        m = re.match(
+            r"\s*for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+(.*?)\s*(?:;\s*do)?\s*$",
+            line)
+        if not m:
+            continue
+        var = m.group(1)
+        body = "\n".join(lines[idx + 1:idx + 8])
+        if not re.search(r"\brm\s+-(?:rf|f)\b[^\n]*\$" + re.escape(var)
+                         + r"(?![A-Za-z0-9_])", body):
+            continue
+        for raw in m.group(2).split():
+            tok = expand(raw)
+            if "*" in tok:
+                targets.add(tok)
+    return targets
+
+
+def clean_covers(path, targets, work):
+    for target in targets:
+        if target in ("$D", "$CLEAN_WORK"):
+            if work and (path == work or path.startswith(work + "/")):
+                return True
+            continue
+        if not target.startswith("/"):
+            continue
+        if target.endswith("*"):
+            if re.fullmatch(re.escape(target[:-1]) + ".*", path):
+                return True
+        if path == target or path.startswith(target + "/"):
+            return True
+    return False
+
+
 def fail(msg):
     errors.append(msg)
     print("[FAIL] " + msg)
@@ -598,6 +679,48 @@ def main():
           and "writeTarHeader" in adtext,
           "AssetDeployer deploys every file through one tar stream",
           "AssetDeployer no longer uses one tar stream")
+    run_clean = java_method_body(adtext, "static String runClean(Context context)")
+    remaining_body = java_method_body(adtext,
+                                      "private static long remainingMs(")
+    clean_issues = []
+    if "private static final long CLEAN_TIMEOUT_MS = 15_000L;" not in adtext:
+        clean_issues.append("CLEAN_TIMEOUT_MS is not 15_000L")
+    if "TimeUnit.MILLISECONDS.toNanos(CLEAN_TIMEOUT_MS)" not in run_clean:
+        clean_issues.append("runClean does not build a deadline from CLEAN_TIMEOUT_MS")
+    if (run_clean.count("remainingMs(deadline)") < 2
+            or "io.isAlive()" not in run_clean
+            or "p.waitFor(remainingMs(deadline), TimeUnit.MILLISECONDS)"
+            not in run_clean):
+        clean_issues.append("runClean does not bound both the I/O join and process wait")
+    if "Math.max(1L" not in remaining_body:
+        clean_issues.append("remainingMs is not clamped to at least 1 ms")
+    catch_pos = run_clean.rfind("catch (Throwable e)")
+    timeout_pos = run_clean.find('"clean_timeout"')
+    if (run_clean.count('"clean_timeout"') < 2 or timeout_pos < 0
+            or catch_pos < 0 or timeout_pos > catch_pos):
+        clean_issues.append("clean_timeout is not raised inside the guarded block")
+    elif run_clean[catch_pos:].count("p.destroy();") != 1:
+        clean_issues.append("runClean timeout cleanup does not call p.destroy() once")
+    io_thread = re.search(
+        r'Thread\s+(\w+)\s*=\s*new Thread\(\(\)\s*->\s*\{(.*?)\},\s*"rootmygalaxy-clean-io"\);',
+        run_clean, re.S)
+    if run_clean.count("new Thread(") != 1 or io_thread is None:
+        clean_issues.append("runClean must create exactly one I/O thread")
+    elif ("getInputStream()" not in io_thread.group(2)
+          or "getOutputStream()" not in io_thread.group(2)):
+        clean_issues.append("runClean I/O thread does not own both stdin and stdout")
+    if run_clean.count(".setDaemon(true)") != 1:
+        clean_issues.append("runClean must mark only the I/O thread as daemon")
+    if io_thread is not None:
+        thread_var = io_thread.group(1)
+        if not re.search(r"\b" + re.escape(thread_var) + r"\.setDaemon\(true\);\s*"
+                         + re.escape(thread_var) + r"\.start\(\);", run_clean):
+            clean_issues.append("runClean starts the I/O thread without setDaemon(true)")
+        if thread_var + ".join(" not in run_clean:
+            clean_issues.append("runClean does not join the I/O thread")
+    check(not clean_issues,
+          "AssetDeployer.runClean keeps the 15s timeout, calls p.destroy() on timeout, and uses one daemon I/O thread",
+          "runClean timeout/cleanup/thread issues: " + "; ".join(clean_issues))
 
     code = (("MainActivity.java", jtext), ("AssetDeployer.java", adtext),
             ("JobController.java", jctext), ("RunHistory.java", rhtext),
@@ -632,6 +755,56 @@ def main():
           and "service.newProcess" in shtext,
           "ShizukuShell owns shell process creation and RemoteProcess",
           "MainActivity still owns RemoteProcess or ShizukuShell is incomplete")
+    shell_body = java_method_body(shtext, "static String shell(String cmd)")
+    exec_body = java_method_body(shtext, "static ExecResult exec(String cmd,")
+    shell_timeout_m = re.search(
+        r"static final long SHELL_TIMEOUT_MS = ([0-9_]+)L;", shtext)
+    shell_timeout_ms = (int(shell_timeout_m.group(1).replace("_", ""))
+                        if shell_timeout_m else 0)
+    shizuku_issues = []
+    if not 0 < shell_timeout_ms <= 15_000:
+        shizuku_issues.append("SHELL_TIMEOUT_MS is missing or above 15s")
+    if ("exec(cmd, null, SHELL_TIMEOUT_MS" not in shell_body
+            or ".output" not in shell_body):
+        shizuku_issues.append("shell() does not use the bounded exec helper")
+    if "TimeUnit.MILLISECONDS.toNanos(timeoutMs)" not in exec_body:
+        shizuku_issues.append("exec() does not build a deadline from its timeout")
+    if (exec_body.count("remainingMs(deadline)") < 2
+            or "io.isAlive()" not in exec_body
+            or "p.waitFor(remainingMs(deadline), TimeUnit.MILLISECONDS)"
+            not in exec_body):
+        shizuku_issues.append("exec() does not bound both the I/O join and process wait")
+    if "Math.max(1L" not in java_method_body(shtext, "private static long remainingMs("):
+        shizuku_issues.append("remainingMs is not clamped to at least 1 ms")
+    if "p.waitFor();" in exec_body or "p.waitFor();" in shell_body:
+        shizuku_issues.append("shell()/exec() still calls unbounded waitFor()")
+    catch_pos = exec_body.rfind("catch (Throwable e)")
+    timeout_pos = exec_body.find('"shizuku_timeout"')
+    if (exec_body.count('"shizuku_timeout"') < 2 or timeout_pos < 0
+            or catch_pos < 0 or timeout_pos > catch_pos):
+        shizuku_issues.append("shizuku_timeout is not raised inside the guarded block")
+    elif exec_body[catch_pos:].count("p.destroy();") != 1:
+        shizuku_issues.append("exec() cleanup does not call p.destroy() once")
+    io_thread = re.search(
+        r'Thread\s+(\w+)\s*=\s*new Thread\(\(\)\s*->\s*\{(.*?)\},\s*"rootmygalaxy-shell-io"\);',
+        exec_body, re.S)
+    if exec_body.count("new Thread(") != 1 or io_thread is None:
+        shizuku_issues.append("exec() must create exactly one I/O thread")
+    elif ("getInputStream()" not in io_thread.group(2)
+          or "getOutputStream()" not in io_thread.group(2)):
+        shizuku_issues.append("exec() I/O thread does not own both stdin and stdout")
+    if exec_body.count(".setDaemon(true)") != 1:
+        shizuku_issues.append("exec() must mark only the I/O thread as daemon")
+    if io_thread is not None:
+        thread_var = io_thread.group(1)
+        if not re.search(r"\b" + re.escape(thread_var) + r"\.setDaemon\(true\);\s*"
+                         + re.escape(thread_var) + r"\.start\(\);", exec_body):
+            shizuku_issues.append("exec() starts the I/O thread without setDaemon(true)")
+        if thread_var + ".join(" not in exec_body:
+            shizuku_issues.append("exec() does not join the I/O thread")
+    check(not shizuku_issues,
+          "ShizukuShell shell/exec bounds waits with a timeout, calls p.destroy() on timeout, and uses one daemon I/O thread",
+          "ShizukuShell timeout/cleanup/thread issues: " + "; ".join(shizuku_issues))
     check("JobController.start(" in jtext and "JobController.setListener" in jtext
           and "JobController.log" in jtext
           and "JobService.start(app)" in jctext
@@ -653,12 +826,15 @@ def main():
     export_body = java_method_body(jtext, "private void exportLogToSdcard()")
     check("prepareRecoveryReceipt" in start_body
           and "waitForRecoveryReceipt" in start_body
-          and "MODULE_RECOVERY_TIMEOUT_MS = 20_000L" in jtext
           and "MODULE_RECOVERY_TIMEOUT_99491_MS = 90_000L" in jtext
           and "MODULE_RECOVERY_TIMEOUT_ONSU_MS = 75_000L" in jtext
           and "MODULE_RECOVERY_POLL_MS = 250L" in jtext
           and "MODULE_RECOVERY_SETTLE_MS" not in jtext
           and "CVE_RECEIPT_FILE" in start_body
+          and "CVE_RECEIPT_FILE_EXTERNAL" in start_body
+          and "CVE_RECEIPT_FILE_EXTERNAL" in ltext
+          and "externalRecoveryReceiptFile" in start_body
+          and "hasAnyRecoveryReceipt" in start_body
           and "CVE_RECEIPT_FILE" in ltext
           and "write_app_receipt" in ltext
           and "write_receipt_file" in ltext
@@ -684,6 +860,9 @@ def main():
           and "root.receipt" in jtext
           and "root.receipt" in dgtext
           and "isReceiptFromCurrentBoot" in jtext
+          and "isAnyReceiptFromCurrentBoot" in jtext
+          and "kernelSuLiveLocal" not in jtext
+          and "/sys/module/kernelsu" not in jtext
           and "ENDGAME_LOG_NAME = \"root.endgame.log\"" in jtext
           and "ENDGAME_LOG_NAME" in java_method_body(jtext, "private File prepareRecoveryReceipt()")
           and "root.endgame.log" in dgtext
@@ -694,8 +873,118 @@ def main():
           and "R.string.export_skipped_shizuku" in export_body
           and "static boolean isAvailable()" in shtext
           and '"waitFor: " + err' in shtext,
-          "98260 launcher writes one receipt once after module live and UMH late-load, app polls briefly, and export is skipped neutrally when Shizuku is down",
+          "98260 launcher writes one receipt once after module live and UMH late-load, app polls through the late-load window, and export is skipped neutrally when Shizuku is down",
           "98260 single launcher receipt recovery or neutral export skip is incomplete")
+    ksun_timeout_m = re.search(
+        r"private static final long MODULE_RECOVERY_TIMEOUT_MS = ([0-9_]+)L;", jtext)
+    ksun_timeout_ms = (int(ksun_timeout_m.group(1).replace("_", ""))
+                       if ksun_timeout_m else 0)
+    check(45_000 <= ksun_timeout_ms <= 120_000
+          and "MODULE_RECOVERY_TIMEOUT_ONSU_MS = 75_000L" in jtext,
+          "98260 KSUN recovery wait covers the 35s KernelSU Next late-load window and receipt write",
+          "98260 recovery timeout is missing or shorter than the KernelSU Next late-load window")
+    check_status_body = java_method_body(jtext, "private void checkRootStatus()")
+    reconcile_body = java_method_body(jtext, "private void reconcileRecoveryResult()")
+    recovery_issues = []
+    if ("\"shizuku_process_died\".equals(RunFailure.codeOf(e))" not in start_body
+            or "recoveryRootProbe()" not in start_body
+            or "RunHistory.STATUS_UNVERIFIED" not in start_body
+            or "R.string.root_unverified_after_shizuku_stop" not in start_body
+            or "\"98260\".equals(mode)" not in start_body):
+        recovery_issues.append("startOneClickThread does not classify 98260 Shizuku death as unverified or probe root")
+    probe_body = java_method_body(jtext, "private static boolean recoveryRootProbe()")
+    if (not probe_body
+            or "isRootIdOutput" not in probe_body
+            or "ShizukuShell.shell(SU_ID_PROBE_CMD)" not in probe_body
+            or "localRootProbe()" not in probe_body
+            or "kernelSuLiveLocal" in jtext
+            or "/sys/module/kernelsu" in jtext):
+        recovery_issues.append("recoveryRootProbe is missing bounded su probes or still uses the ineffective app module check")
+    wait_body = java_method_body(jtext,
+            "private static boolean waitForRecoveryReceipt(File receipt, File extReceipt,")
+    if ("hasAnyRecoveryReceipt(receipt, extReceipt)" not in wait_body
+            or "moduleProof" in wait_body
+            or "waitForRecoveryReceipt(receipt, extReceipt," not in start_body):
+        recovery_issues.append("receipt wait does not poll both receipt locations through one bounded wait")
+    if "waitForRecoveryReceipt(File receipt, long timeoutMs)" in jtext:
+        recovery_issues.append("duplicate single-receipt wait overload is still present")
+    if ("reconcileRecoveryResult()" not in check_status_body
+            or "isRootIdOutput(out)" not in check_status_body):
+        recovery_issues.append("checkRootStatus does not reconcile a later root proof")
+    if ("RunHistory.STATUS_UNVERIFIED" not in reconcile_body
+            or "RunHistory.STATUS_ERROR" not in reconcile_body
+            or "RunHistory.STATUS_FAILED" not in reconcile_body
+            or "shizuku_process_died" not in reconcile_body
+            or "bootWallMs" not in reconcile_body
+            or "RunHistory.STATUS_DONE" not in reconcile_body
+            or "R.string.root_recovered_after_shizuku_stop" not in reconcile_body):
+        recovery_issues.append("reconcileRecoveryResult does not upgrade this-boot unverified results")
+    if "STATUS_UNVERIFIED = \"unverified\"" not in rhtext:
+        recovery_issues.append("RunHistory has no unverified status")
+    if not all(s in en_xml and s in zh_xml for s in (
+            "result_status_unverified", "root_unverified_after_shizuku_stop",
+            "root_recovered_after_shizuku_stop", "root_recovered_by_probe")):
+        recovery_issues.append("recovery strings are missing in one locale")
+    if "root_detail_module" in en_xml or "root_detail_module" in zh_xml:
+        recovery_issues.append("ineffective local module status string is still present")
+    check(not recovery_issues,
+          "98260 root recovery verifies root after Shizuku dies and reconciles unverified runs",
+          "98260 recovery issues: " + "; ".join(recovery_issues))
+    launcher_issues = []
+    if "#define RECEIPT_POLL_MS 50" not in ltext:
+        launcher_issues.append("receipt polling is not 50ms")
+    if "usleep(RECEIPT_POLL_MS * 1000)" not in ltext:
+        launcher_issues.append("launcher loop does not use RECEIPT_POLL_MS")
+    if "root_tried" in ltext or "cve98260_grant_root() == 0 && geteuid() == 0" not in ltext:
+        launcher_issues.append("launcher GRANT_ROOT is not retried until root")
+    if "root cgroup_escape=%d" not in ltext or "escape_cgroups()" not in ltext:
+        launcher_issues.append("launcher escapes the Shizuku cgroup after GRANT_ROOT")
+    if "live_logged ? 60000 : 12000" not in ltext:
+        launcher_issues.append("launcher does not keep waiting for the receipt after the payload child exits")
+    if ("receipt_direct_failed" not in ltext
+            or "wr = write_app_receipt(receipt, pkg);" not in ltext
+            or "if (!child_done)\n                    return 0;" in ltext):
+        launcher_issues.append("launcher does not fall back to su for the receipt or exits before the payload child")
+    if ("RECEIPT_RETRY_MS" not in ltext
+            or "receipt_written_external" not in ltext
+            or ltext.count("write_receipt_file(receipt_ext, pkg)") != 1
+            or "receipt_attempted" in ltext
+            or "next_receipt_ms = now_ms() + RECEIPT_RETRY_MS;" not in ltext
+            or "receipt_su_failed" not in ltext
+            or "setresuid(receipt_su_uid, receipt_su_uid, receipt_su_uid)" not in ltext):
+        launcher_issues.append("launcher does not run one bounded external/internal/su receipt attempt per retry period")
+    check(not launcher_issues,
+          "98260 launcher polls fast, retries GRANT_ROOT/cgroup escape, and waits long enough for the late-load receipt",
+          "98260 launcher recovery issues: " + "; ".join(launcher_issues))
+    deploy_op = java_method_body(adtext, "static void deploy(Context context,")
+    deploy_timeout_m = re.search(
+        r"private static final long DEPLOY_TIMEOUT_MS = ([0-9_]+)L;", adtext)
+    deploy_timeout_ms = (int(deploy_timeout_m.group(1).replace("_", ""))
+                         if deploy_timeout_m else 0)
+    short_process_issues = []
+    if not 0 < deploy_timeout_ms <= 60_000:
+        short_process_issues.append("DEPLOY_TIMEOUT_MS is missing or above 60s")
+    if ("ShizukuShell.exec(" not in deploy_op
+            or "DEPLOY_TIMEOUT_MS" not in deploy_op
+            or "p.waitFor();" in deploy_op):
+        short_process_issues.append("asset deploy is not bounded through ShizukuShell.exec")
+    if ("ShizukuShell.exec(" not in export_body
+            or "ShizukuShell.SHELL_TIMEOUT_MS" not in export_body
+            or "p.waitFor();" in export_body):
+        short_process_issues.append("log export is not bounded through ShizukuShell.exec")
+    check(not short_process_issues,
+          "short shellProcess operations (asset deploy, log export) use the bounded exec helper",
+          "short shellProcess timeout issues: " + "; ".join(short_process_issues))
+    long_wait_body = java_method_body(jtext, "private void startOneClickThread()")
+    unbounded_sites = [name for name, text in (("MainActivity.java", jtext),
+                                               ("AssetDeployer.java", adtext),
+                                               ("Diagnostics.java", dgtext),
+                                               ("ShizukuShell.java", shtext))
+                       if "p.waitFor();" in text]
+    check(unbounded_sites == ["MainActivity.java"]
+          and "p.waitFor();" in long_wait_body,
+          "only the long-running one-click root flow keeps an unbounded waitFor()",
+          "unexpected unbounded waitFor() sites: " + ", ".join(unbounded_sites))
     load_body = java_method_body(jtext, "private void loadProfilesAsync()")
     check("KernelProfiles.load(getAssets())" in load_body
           and "new Thread" in load_body and "runOnUiThread" in load_body,
@@ -758,6 +1047,23 @@ def main():
           "run.sh uses the shared bounded launcher-exit wait",
           "run.sh does not use the shared launcher-exit wait")
     shell_test_text = SHELL_TESTS.read_text(encoding="utf-8")
+    snapshot_redact = re.search(r"snapshot_logs\(\)\s*\{.*?\n\}", rtext, re.S)
+    redact_labels = ("Bearer <redacted>", "<redacted-email>",
+                     "<redacted-mac>", "<redacted-ip>")
+    check("Diagnostics.redact(all.toString())" in export_body
+          and snapshot_redact is not None
+          and "| redact_log > /sdcard/timeroot.log" in snapshot_redact.group(0)
+          and re.search(r"(?m)^redact_log\(\)\s*\{", sctext) is not None
+          and all(label in dgtext for label in redact_labels)
+          and all(label in sctext for label in redact_labels)
+          and "redact_log" in shell_test_text,
+          "/sdcard export and timeroot snapshot logs use Diagnostics redaction rules",
+          "/sdcard logs are missing redaction or redaction test coverage")
+    copy_ui_body = java_method_body(jtext, "private void copyUiLog()")
+    check("Diagnostics.redact(joinLines(lines))" in copy_ui_body
+          and 'copyToClipboard("Root My Galaxy log"' in copy_ui_body,
+          "clipboard UI log copy uses Diagnostics.redact",
+          "copyUiLog copies unredacted log lines to the clipboard")
     shell_test_markers = ("missing_profile_env", "unsupported_kernel",
                           "unsupported_manager_version", "parked_zombie",
                           "payload failed and parked before loading kernelsu",
@@ -928,6 +1234,36 @@ def main():
           and 'model["flavors"]' in usyms_text,
           "update_ko_syms.py maps each 99491 profile to its own symbols file",
           "update_ko_syms.py not updated for per-profile symbols")
+
+    # ---- 6b. Clean Up covers every written /data/local/tmp path ----
+    work_match = re.search(r'static final String WORK = "([^"]+)"', adtext)
+    clean_work = work_match.group(1) if work_match else ""
+    clean_targets = shell_rm_targets(
+        (ASSETS / "clean.sh").read_text(encoding="utf-8"))
+    clean_sources = [("run.sh", tmp_paths_in(rtext))]
+    payload_rels = set()
+    for profile in profiles:
+        exp = profile["exploits"].get("98260")
+        if exp and exp.get("payload"):
+            payload_rels.add(assets[exp["payload"]]["path"])
+    for rel in sorted(payload_rels):
+        data = (ASSETS / rel).read_bytes().decode("latin-1")
+        clean_sources.append((rel, tmp_paths_in(data)))
+    endgame_src = poc_dir / "src" / "endgame_s26u.c"
+    if endgame_src.is_file():
+        clean_sources.append(("endgame_s26u.c", tmp_paths_in(
+            endgame_src.read_text(encoding="utf-8", errors="replace"))))
+    uncovered = []
+    checked_paths = 0
+    for label, written in clean_sources:
+        for path in sorted(written):
+            checked_paths += 1
+            if not clean_covers(path, clean_targets, clean_work):
+                uncovered.append("%s: %s" % (label, path))
+    check(checked_paths > 0 and not uncovered,
+          "clean.sh covers every /data/local/tmp path written by run.sh, "
+          "the 98260 payload and 99491 endgame",
+          "clean.sh misses root /data/local/tmp paths: " + ", ".join(uncovered))
 
     # ---- 7. 99491 whitelist and binary ----
     endgame = poc_dir / "src" / "endgame_s26u.c"

@@ -139,6 +139,24 @@ fi
 exit 0
 EOF
 
+cat > "$BIN/su" <<'EOF'
+#!/bin/sh
+if [ -n "${FAKE_SU_OUT:-}" ]; then
+    printf '%s\n' "$FAKE_SU_OUT"
+    exit "${FAKE_SU_RC:-0}"
+fi
+exit 1
+EOF
+
+cat > "$BIN/pgrep" <<'EOF'
+#!/bin/sh
+if [ -n "${FAKE_PGREP_OUT:-}" ]; then
+    printf '%s\n' "$FAKE_PGREP_OUT"
+    exit 0
+fi
+exit 1
+EOF
+
 chmod +x "$BIN"/*
 
 ORIG_PATH=$PATH
@@ -150,7 +168,7 @@ reset_fakes() {
     unset FAKE_UNAME_R FAKE_BOOT_ID FAKE_MODULES_FILE FAKE_INSTALLED_PKG \
           FAKE_APK_PATH FAKE_MANAGER_VERSION FAKE_MANAGER_VC FAKE_MANAGER_UID \
           FAKE_PID_VALUE FAKE_PID_SEQ FAKE_PID_STATE FAKE_AM_LOG FAKE_SLEEP_REAL \
-          FAKE_PAYLOAD_MODE \
+          FAKE_PAYLOAD_MODE FAKE_PAYLOAD_EXTRA FAKE_SU_OUT FAKE_SU_RC FAKE_PGREP_OUT \
           CVE_EXPLOIT_MODE CVE_MANAGER_PKG CVE_PROFILE_ENV CVE_KSU_MANAGER \
           CVE_KSU_MANAGER_LIB CVE_KSU_MANAGER_APPID CVE99491_FLAVOR CVE_RECEIPT_FILE
     export FAKE_BOOT_ID="test-boot-id"
@@ -209,12 +227,24 @@ rebase_run_sh() {
     chmod +x "$WORK/run_rebased.sh"
 }
 
+# Rebase the fixed /data/local/tmp and /sdcard prefixes in clean.sh.
+rebase_clean_sh() {
+    mkdir -p "$WORK/data-local-tmp/w" "$WORK/sdcard"
+    sed -e "s|/data/local/tmp|$WORK/data-local-tmp|g" \
+        -e "s|/sdcard|$WORK/sdcard|g" \
+        "$ASSETS/clean.sh" > "$WORK/clean_rebased.sh"
+    chmod +x "$WORK/clean_rebased.sh"
+}
+
 install_fake_launcher() {
     : > "$WORK/libmagicroot.so"
     cat > "$WORK/magicroot" <<'EOF'
 #!/bin/sh
 if [ "${1:-}" = "payload" ] && [ "${FAKE_PAYLOAD_MODE:-}" = "park" ]; then
     printf 'sam timer setup failed\nparking without reap (zombie held)\n' > "$4"
+    if [ -n "${FAKE_PAYLOAD_EXTRA:-}" ]; then
+        printf '%s\n' "$FAKE_PAYLOAD_EXTRA" >> "$4"
+    fi
     # Stay alive until run.sh observes the parking line.
     exec "$REAL_SLEEP" 2
 fi
@@ -375,6 +405,242 @@ elif ! grep -q '^result=parked$' "$WORK/result.env" || \
     fail "payload failure writes parked (bad result.env)"
 else
     pass "payload failure writes parked"
+fi
+
+# 10. A live module with a working shell su reports done through the bounded probe.
+reset_fakes
+make_fixture_work
+rebase_run_sh
+install_fake_launcher
+export FAKE_UNAME_R="$KERNEL_RELEASE"
+set_manager_fakes
+export CVE_MANAGER_PKG="$MGR_PKG"
+FAKE_MODULES_FILE="$TMP/modules-live-98260"
+printf 'kernelsu 12345 0 - Live 0x0000000000000000\n' > "$FAKE_MODULES_FILE"
+export FAKE_MODULES_FILE
+export FAKE_SU_OUT="uid=0(root) gid=0(root) groups=0(root) context=u:r:ksu:s0"
+run_with_fakes sh "$WORK/run_rebased.sh"
+if [ "$RC" -ne 0 ]; then
+    fail "live module su probe (rc=$RC expected=0)"
+elif [[ "$OUT" != *"u:r:ksu:s0"* ]]; then
+    fail "live module su probe (missing su output)"
+elif ! grep -q '^result=done$' "$WORK/result.env"; then
+    fail "live module su probe (bad result.env)"
+else
+    pass "live module su probe"
+fi
+
+# 11. clean.sh removes the work dir and every root staging file.
+reset_fakes
+WORK=$(mktemp -d "$TMP/clean.XXXXXX")
+rebase_clean_sh
+CWORK="$WORK/data-local-tmp/cve98260"
+mkdir -p "$CWORK/profiles" "$WORK/data-local-tmp/99491" \
+    "$WORK/data-local-tmp/cve99491"
+printf 'old-boot\n' > "$CWORK/PARKED"
+touch "$CWORK/run.sh" \
+      "$WORK/data-local-tmp/w/libtimer.so" \
+      "$WORK/data-local-tmp/w/uhexec" \
+      "$WORK/data-local-tmp/w/umh_action.sh" \
+      "$WORK/data-local-tmp/w/umh-action.log" \
+      "$WORK/data-local-tmp/w/rmg-umh-holder" \
+      "$WORK/data-local-tmp/w/ksud" \
+      "$WORK/data-local-tmp/ksud-s25u-kdp" \
+      "$WORK/data-local-tmp/.ksud-stage" \
+      "$WORK/data-local-tmp/ksud" \
+      "$WORK/data-local-tmp/ksu_stage.sh" \
+      "$WORK/data-local-tmp/99491-ksu-patched.ko" \
+      "$WORK/data-local-tmp/99491-ksud" \
+      "$WORK/data-local-tmp/99491-stage-oldboot1" \
+      "$WORK/data-local-tmp/99491-stage-oldboot2" \
+      "$WORK/data-local-tmp/99491/ksu_module.bin" \
+      "$WORK/data-local-tmp/cve99491/profile.txt" \
+      "$WORK/data-local-tmp/hold.marks" \
+      "$WORK/data-local-tmp/temp_su.sock" \
+      "$WORK/data-local-tmp/keep.txt" \
+      "$WORK/sdcard/timeroot.log" \
+      "$WORK/sdcard/keep.jpg"
+printf 'v=1\n' > "$WORK/data-local-tmp/99491-stage-$FAKE_BOOT_ID"
+run_with_fakes env CLEAN_WORK="$CWORK" sh "$WORK/clean_rebased.sh"
+if [ "$RC" -ne 0 ]; then
+    fail "clean expanded scope (rc=$RC expected=0)"
+elif [[ "$OUT" != *"CLEAN_OK"* ]]; then
+    fail "clean expanded scope (missing CLEAN_OK)"
+elif [ -e "$CWORK" ] || [ -e "$WORK/data-local-tmp/w" ] || \
+     [ -e "$WORK/data-local-tmp/99491" ] || \
+     [ -e "$WORK/data-local-tmp/cve99491" ] || \
+     [ -e "$WORK/data-local-tmp/ksud-s25u-kdp" ] || \
+     [ -e "$WORK/data-local-tmp/.ksud-stage" ] || \
+     [ -e "$WORK/data-local-tmp/ksud" ] || \
+     [ -e "$WORK/data-local-tmp/ksu_stage.sh" ] || \
+     [ -e "$WORK/data-local-tmp/99491-ksu-patched.ko" ] || \
+     [ -e "$WORK/data-local-tmp/99491-ksud" ] || \
+     [ -e "$WORK/data-local-tmp/hold.marks" ] || \
+     [ -e "$WORK/data-local-tmp/temp_su.sock" ] || \
+     [ -e "$WORK/sdcard/timeroot.log" ]; then
+    fail "clean expanded scope (staging file left behind)"
+elif [ ! -f "$WORK/data-local-tmp/99491-stage-$FAKE_BOOT_ID" ] || \
+     ! grep -q '^v=1$' "$WORK/data-local-tmp/99491-stage-$FAKE_BOOT_ID"; then
+    fail "clean expanded scope (current-boot 99491 marker removed)"
+elif [ -e "$WORK/data-local-tmp/99491-stage-oldboot1" ] || \
+     [ -e "$WORK/data-local-tmp/99491-stage-oldboot2" ]; then
+    fail "clean expanded scope (old-boot 99491 marker left behind)"
+elif [ ! -f "$WORK/data-local-tmp/keep.txt" ] || \
+     [ ! -f "$WORK/sdcard/keep.jpg" ]; then
+    fail "clean expanded scope (unrelated file removed)"
+else
+    pass "clean removes staging files and keeps current-boot 99491 marker"
+fi
+
+# 12. clean.sh refuses while a same-boot timer holder is alive.
+reset_fakes
+WORK=$(mktemp -d "$TMP/clean.XXXXXX")
+rebase_clean_sh
+CWORK="$WORK/data-local-tmp/cve98260"
+mkdir -p "$CWORK"
+printf '%s %s\n' "$FAKE_BOOT_ID" "$$" \
+    > "$WORK/data-local-tmp/w/rmg-umh-holder"
+touch "$CWORK/run.sh" "$WORK/data-local-tmp/ksud-s25u-kdp" \
+      "$WORK/sdcard/timeroot.log"
+run_with_fakes env CLEAN_WORK="$CWORK" sh "$WORK/clean_rebased.sh"
+if [ "$RC" -ne 0 ]; then
+    fail "clean holder guard (rc=$RC expected=0)"
+elif [[ "$OUT" != *"timer holder pid=$$ is parked"* ]]; then
+    fail "clean holder guard (missing holder refusal message)"
+elif [ ! -f "$CWORK/run.sh" ] || \
+     [ ! -f "$WORK/data-local-tmp/w/rmg-umh-holder" ] || \
+     [ ! -f "$WORK/data-local-tmp/ksud-s25u-kdp" ] || \
+     [ ! -f "$WORK/sdcard/timeroot.log" ]; then
+    fail "clean holder guard (removed files while holder alive)"
+else
+    pass "clean refuses while timer holder is parked"
+fi
+
+# 13. clean.sh refuses on a same-boot PARKED marker.
+reset_fakes
+WORK=$(mktemp -d "$TMP/clean.XXXXXX")
+rebase_clean_sh
+CWORK="$WORK/data-local-tmp/cve98260"
+mkdir -p "$CWORK"
+printf '%s\n' "$FAKE_BOOT_ID" > "$CWORK/PARKED"
+touch "$CWORK/run.sh" "$WORK/data-local-tmp/ksud-s25u-kdp"
+run_with_fakes env CLEAN_WORK="$CWORK" sh "$WORK/clean_rebased.sh"
+if [ "$RC" -ne 0 ]; then
+    fail "clean PARKED guard (rc=$RC expected=0)"
+elif [[ "$OUT" != *"parked launcher holds a stale timer zombie"* ]]; then
+    fail "clean PARKED guard (missing refusal message)"
+elif [ ! -f "$CWORK/run.sh" ] || \
+     [ ! -f "$CWORK/PARKED" ] || \
+     [ ! -f "$WORK/data-local-tmp/ksud-s25u-kdp" ]; then
+    fail "clean PARKED guard (removed files while parked)"
+else
+    pass "clean refuses on same-boot PARKED marker"
+fi
+
+# 14. clean.sh refuses while an exploit process is reported by pgrep.
+reset_fakes
+WORK=$(mktemp -d "$TMP/clean.XXXXXX")
+rebase_clean_sh
+CWORK="$WORK/data-local-tmp/cve98260"
+mkdir -p "$CWORK"
+touch "$CWORK/run.sh" "$WORK/data-local-tmp/ksud-s25u-kdp"
+export FAKE_PGREP_OUT="4242"
+run_with_fakes env CLEAN_WORK="$CWORK" sh "$WORK/clean_rebased.sh"
+if [ "$RC" -ne 0 ]; then
+    fail "clean live-process guard (rc=$RC expected=0)"
+elif [[ "$OUT" != *"exploit process still present"* ]]; then
+    fail "clean live-process guard (missing refusal message)"
+elif [ ! -f "$CWORK/run.sh" ] || \
+     [ ! -f "$WORK/data-local-tmp/ksud-s25u-kdp" ]; then
+    fail "clean live-process guard (removed files while exploit runs)"
+else
+    pass "clean refuses while exploit process is present"
+fi
+
+# 15. clean.sh rejects a work dir outside the /data/local/tmp tree.
+reset_fakes
+WORK=$(mktemp -d "$TMP/clean.XXXXXX")
+rebase_clean_sh
+BADWORK="$WORK/other"
+mkdir -p "$BADWORK"
+touch "$BADWORK/keep.txt"
+run_with_fakes env CLEAN_WORK="$BADWORK" sh "$WORK/clean_rebased.sh"
+if [ "$RC" -ne 1 ]; then
+    fail "clean bad work dir (rc=$RC expected=1)"
+elif [[ "$OUT" != *"unexpected work dir"* ]]; then
+    fail "clean bad work dir (missing refusal message)"
+elif [ ! -f "$BADWORK/keep.txt" ]; then
+    fail "clean bad work dir (removed files outside work tree)"
+else
+    pass "clean rejects unexpected work dir"
+fi
+
+# 16. redact_log masks the same identifier classes as Diagnostics.redact.
+reset_fakes
+REDACT_IN='header Bearer sk-live-123
+password=hunter2 passwd: p2val pwd=ppval token: t0k3n secret = s3cr3t api_key=abc123 PASSWORD: Upper1
+authorization: Basiczzz
+serial=SN123456 serialNo: SN2val android_id=deadbeef imei=123456789012345 meid: M123val
+contact user@example.com mac aa:bb:cc:dd:ee:ff ip 192.168.1.25
+plain manager=com.example version=32778-6 kernel=6.6.127-android15'
+set +e
+OUT=$(printf '%s\n' "$REDACT_IN" | env PATH="$ORIG_PATH" sh -c '
+    . "$1/shell_common.sh"
+    redact_log
+' _ "$ASSETS" 2>&1)
+RC=$?
+set -e
+if [ "$RC" -ne 0 ]; then
+    fail "redact_log (rc=$RC expected=0)"
+elif [[ "$OUT" != *"header Bearer <redacted>"* ]] || \
+     [[ "$OUT" != *"password=<redacted>"* ]] || \
+     [[ "$OUT" != *"passwd: <redacted>"* ]] || \
+     [[ "$OUT" != *"pwd=<redacted>"* ]] || \
+     [[ "$OUT" != *"token: <redacted>"* ]] || \
+     [[ "$OUT" != *"secret = <redacted>"* ]] || \
+     [[ "$OUT" != *"api_key=<redacted>"* ]] || \
+     [[ "$OUT" != *"PASSWORD: <redacted>"* ]] || \
+     [[ "$OUT" != *"authorization: <redacted>"* ]] || \
+     [[ "$OUT" != *"serial=<redacted>"* ]] || \
+     [[ "$OUT" != *"serialNo: <redacted>"* ]] || \
+     [[ "$OUT" != *"android_id=<redacted>"* ]] || \
+     [[ "$OUT" != *"imei=<redacted>"* ]] || \
+     [[ "$OUT" != *"meid: <redacted>"* ]] || \
+     [[ "$OUT" != *"contact <redacted-email>"* ]] || \
+     [[ "$OUT" != *"mac <redacted-mac>"* ]] || \
+     [[ "$OUT" != *"ip <redacted-ip>"* ]]; then
+    fail "redact_log (missing redaction marker)"
+elif printf '%s\n' "$OUT" | grep -qE 'sk-live-123|hunter2|p2val|ppval|t0k3n|s3cr3t|abc123|Upper1|Basiczzz|SN123456|SN2val|deadbeef|123456789012345|M123val|user@example\.com|aa:bb:cc:dd:ee:ff|192\.168\.1\.25'; then
+    fail "redact_log (sensitive value left in output)"
+elif ! printf '%s\n' "$OUT" | grep -qF 'plain manager=com.example version=32778-6 kernel=6.6.127-android15'; then
+    fail "redact_log (non-sensitive line changed)"
+else
+    pass "redact_log masks diagnostics identifier classes"
+fi
+
+# 17. run.sh writes the /sdcard snapshot through redact_log.
+prepare_98260_run
+export FAKE_PAYLOAD_MODE="park"
+export FAKE_PAYLOAD_EXTRA="header Bearer snap-token contact alice@example.com serial=SN999 mac aa:bb:cc:dd:ee:ff ip 10.1.2.3 token=tok999"
+run_with_fakes sh "$WORK/run_rebased.sh"
+SNAPSHOT="$WORK/sdcard/timeroot.log"
+if [ "$RC" -ne 1 ]; then
+    fail "snapshot log redaction (rc=$RC expected=1)"
+elif [ ! -f "$SNAPSHOT" ]; then
+    fail "snapshot log redaction (missing timeroot.log)"
+elif ! grep -qF 'header Bearer <redacted>' "$SNAPSHOT" || \
+     ! grep -qF 'contact <redacted-email>' "$SNAPSHOT" || \
+     ! grep -qF 'serial=<redacted>' "$SNAPSHOT" || \
+     ! grep -qF 'mac <redacted-mac>' "$SNAPSHOT" || \
+     ! grep -qF 'ip <redacted-ip>' "$SNAPSHOT" || \
+     ! grep -qF 'token=<redacted>' "$SNAPSHOT"; then
+    fail "snapshot log redaction (redaction marker missing)"
+elif grep -qE 'snap-token|alice@example\.com|SN999|aa:bb:cc:dd:ee:ff|10\.1\.2\.3|tok999' "$SNAPSHOT"; then
+    fail "snapshot log redaction (sensitive value left in timeroot.log)"
+elif ! grep -q "^boot_id=$FAKE_BOOT_ID$" "$SNAPSHOT"; then
+    fail "snapshot log redaction (metadata line changed)"
+else
+    pass "snapshot log is redacted before writing timeroot.log"
 fi
 
 echo

@@ -87,6 +87,9 @@
     <string name="log_root_start">=== One-Tap Root started === exploit=%1$s manager=%2$s</string>
     <string name="root_done">Root complete — SU manager loaded</string>
     <string name="module_recovery_wait">Waiting for the KernelSU module to finish loading…</string>
+    <string name="root_unverified_after_shizuku_stop">Root result unverified: Shizuku stopped during late-load. Do not run 98260 again this boot; open KernelSU or restart Shizuku to confirm.</string>
+    <string name="root_recovered_after_shizuku_stop">Root confirmed after Shizuku stopped — previous run result updated to done.</string>
+    <string name="root_recovered_by_probe">Root confirmed by probe — the run is complete.</string>
     <string name="root_failed_parked">Root failed and a launcher kept a zombie. Do not clean or run again.</string>
     <string name="root_failed">Root failed</string>
     <string name="run_failed_prefix">"Run failed: "</string>
@@ -102,7 +105,7 @@
     <string name="switched_98260">Switched to CVE-2026-98260</string>
 
     <!-- Clean dialog -->
-    <string name="clean_confirm_message">Remove temporary files in %1$s.\nThe script refuses to clean while a parked launcher or exploit process is present. Never kill a parked launcher. Continue?</string>
+    <string name="clean_confirm_message">Remove the deployed files in %1$s plus other temporary root files under /data/local/tmp and /sdcard/timeroot.log.\nThe script refuses to clean while a parked launcher or exploit process is present. Never kill a parked launcher. Continue?</string>
     <string name="clean_confirm_button">Clean</string>
 
     <!-- Log export and copy -->
@@ -120,6 +123,7 @@
     <string name="result_status_failed">Root failed</string>
     <string name="result_status_parked">Root failed (parked)</string>
     <string name="result_status_running">Running or unfinished</string>
+    <string name="result_status_unverified">Root unverified — Shizuku stopped during late-load</string>
     <string name="result_status_error">Run error</string>
     <string name="result_status_clean_ok">Clean complete</string>
     <string name="result_status_clean_failed">Clean failed</string>

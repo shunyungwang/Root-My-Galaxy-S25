@@ -49,7 +49,6 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
@@ -75,10 +74,18 @@ public class MainActivity extends Activity {
     // The SU manager catalog (flavors, packages, version rules) is generated
     // into Managers.java from app/assets/profiles/managers.json.
     private static final int REQ_SHIZUKU = 1001;
-    private static final long MODULE_RECOVERY_TIMEOUT_MS = 20_000L;
+    // KernelSU Next late-load runs its module stages with a 35s boot
+    // deadline; keep the receipt window past that so a slow late-load is not
+    // reported as an error when Shizuku stops.
+    private static final long MODULE_RECOVERY_TIMEOUT_MS = 90_000L;
     private static final long MODULE_RECOVERY_TIMEOUT_99491_MS = 90_000L;
     private static final long MODULE_RECOVERY_TIMEOUT_ONSU_MS = 75_000L;
     private static final long MODULE_RECOVERY_POLL_MS = 250L;
+    private static final String SU_ID_PROBE_CMD =
+            "if command -v su >/dev/null 2>&1; then "
+                    + "if command -v timeout >/dev/null 2>&1; then "
+                    + "timeout 3 su -c id </dev/null 2>&1; "
+                    + "else su -c id </dev/null 2>&1; fi; fi";
     private static final String ENDGAME_LOG_NAME = "root.endgame.log";
 
     // Palette — dark neutral.
@@ -982,21 +989,19 @@ public class MainActivity extends Activity {
                     shizukuShell = false;
                 }
                 String out = shizukuShell
-                        ? ShizukuShell.shell(
-                                "if command -v su >/dev/null 2>&1; then "
-                                        + "if command -v timeout >/dev/null 2>&1; then "
-                                        + "timeout 3 su -c id </dev/null 2>&1; "
-                                        + "else su -c id </dev/null 2>&1; fi; fi")
+                        ? ShizukuShell.shell(SU_ID_PROBE_CMD)
                         : localRootProbe();
-                if (out != null && (out.contains("uid=0(") || out.contains("uid=0 "))) {
+                if (isRootIdOutput(out)) {
                     rooted = true;
                     String ctx = contextOf(out);
                     detail = ctx.isEmpty() ? "uid=0" : "uid=0 · " + ctx;
-                } else if (!shizukuShell
-                        && isReceiptFromCurrentBoot(recoveryReceiptFile())) {
+                } else if (!shizukuShell && isAnyReceiptFromCurrentBoot(
+                        recoveryReceiptFile(), externalRecoveryReceiptFile())) {
                     rooted = true;
                     detail = s(R.string.root_detail_receipt);
                 }
+                if (rooted)
+                    reconcileRecoveryResult();
             } catch (Throwable e) {
                 rooted = false;
             }
@@ -1024,9 +1029,25 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Receipt in the app's external files dir; shell context can write it. */
+    private File externalRecoveryReceiptFile() {
+        try {
+            File dir = getExternalFilesDir(null);
+            return dir == null ? null : new File(dir, "root.receipt");
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
     /** Clears any old receipt and endgame log before a run. */
     private File prepareRecoveryReceipt() {
         File file = recoveryReceiptFile();
+        File ext = externalRecoveryReceiptFile();
+        try {
+            if (ext != null && ext.exists())
+                ext.delete();
+        } catch (Throwable ignored) {
+        }
         if (file == null)
             return null;
         try {
@@ -1051,6 +1072,14 @@ public class MainActivity extends Activity {
         return file.lastModified() >= bootWallMs - 10_000L;
     }
 
+    private static boolean isAnyReceiptFromCurrentBoot(File internal, File external) {
+        return isReceiptFromCurrentBoot(internal) || isReceiptFromCurrentBoot(external);
+    }
+
+    private static boolean hasAnyRecoveryReceipt(File internal, File external) {
+        return hasRecoveryReceipt(internal) || hasRecoveryReceipt(external);
+    }
+
     private static boolean hasRecoveryReceipt(File file) {
         if (file == null || !file.isFile())
             return false;
@@ -1070,9 +1099,12 @@ public class MainActivity extends Activity {
      * Polls for the private receipt written by the 98260 launcher, run.sh
      * (OneSU) or the 99491 endgame; completes immediately when it appears.
      */
-    private static boolean waitForRecoveryReceipt(File receipt, long timeoutMs) {
+    private static boolean waitForRecoveryReceipt(File receipt, File extReceipt,
+                                                  long timeoutMs) {
         long deadline = System.nanoTime() + timeoutMs * 1_000_000L;
-        while (!hasRecoveryReceipt(receipt)) {
+        for (;;) {
+            if (hasAnyRecoveryReceipt(receipt, extReceipt))
+                return true;
             if (System.nanoTime() >= deadline)
                 return false;
             try {
@@ -1082,7 +1114,45 @@ public class MainActivity extends Activity {
                 return false;
             }
         }
-        return true;
+    }
+
+    private static boolean isRootIdOutput(String out) {
+        return out != null
+                && (out.contains("uid=0(") || out.contains("uid=0 "));
+    }
+
+    /** Bounded root check used after Shizuku dies during 98260 late-load. */
+    private static boolean recoveryRootProbe() {
+        try {
+            if (ShizukuShell.isAvailable()
+                    && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                    && isRootIdOutput(ShizukuShell.shell(SU_ID_PROBE_CMD)))
+                return true;
+        } catch (Throwable ignored) {
+        }
+        return isRootIdOutput(localRootProbe());
+    }
+
+    /** Upgrades a same-boot unverified or Shizuku-death result once root is proven. */
+    private void reconcileRecoveryResult() {
+        RunHistory.LastResult last = RunHistory.lastResult(this);
+        if (last == null)
+            return;
+        boolean ambiguous = RunHistory.STATUS_UNVERIFIED.equals(last.status)
+                || (RunHistory.STATUS_ERROR.equals(last.status)
+                && last.message.startsWith("shizuku_process_died"))
+                || (RunHistory.STATUS_FAILED.equals(last.status)
+                && "98260".equals(last.exploit));
+        if (!ambiguous)
+            return;
+        if (!"98260".equals(last.exploit) && !"99491".equals(last.exploit))
+            return;
+        long bootWallMs = System.currentTimeMillis() - SystemClock.elapsedRealtime();
+        if (last.time < bootWallMs - 10_000L)
+            return;
+        RunHistory.saveResult(this, RunHistory.STATUS_DONE, last.exploit,
+                last.manager, 0, "");
+        log(s(R.string.root_recovered_after_shizuku_stop));
     }
 
     private static String localRootProbe() {
@@ -1236,6 +1306,7 @@ public class MainActivity extends Activity {
                     boolean failed = false;
                     boolean runStarted = false;
                     File receipt = prepareRecoveryReceipt();
+                    File extReceipt = externalRecoveryReceiptFile();
                     try {
                         RunHistory.saveResult(this, RunHistory.STATUS_RUNNING,
                                 mode, mgrPkg, -1, "");
@@ -1260,6 +1331,10 @@ public class MainActivity extends Activity {
                         if (receipt != null)
                             env.append(" CVE_RECEIPT_FILE=")
                                     .append(ShizukuShell.shellQuote(receipt.getAbsolutePath()));
+                        if (extReceipt != null)
+                            env.append(" CVE_RECEIPT_FILE_EXTERNAL=")
+                                    .append(ShizukuShell.shellQuote(
+                                            extReceipt.getAbsolutePath()));
                         if ("99491".equals(mode)) {
                             env.append(" CVE_KSU_MANAGER=").append(ShizukuShell.shellQuote(mgrPkg));
                             env.append(" CVE99491_MANAGER=").append(ShizukuShell.shellQuote(mgrPkg));
@@ -1286,18 +1361,24 @@ public class MainActivity extends Activity {
                                 JobController.appendRunLine(line);
                         }
                         int rc = p.waitFor();
+                        boolean receiptReady = receipt != null
+                                && hasAnyRecoveryReceipt(receipt, extReceipt);
                         String resultText = "";
-                        try {
-                            resultText = ShizukuShell.shell("cat " + ShizukuShell.shellQuote(
-                                    resultPath) + " 2>/dev/null");
-                        } catch (Throwable ignored) {
+                        if (!receiptReady) {
+                            try {
+                                resultText = ShizukuShell.shell("cat " + ShizukuShell.shellQuote(
+                                        resultPath) + " 2>/dev/null");
+                            } catch (Throwable ignored) {
+                            }
                         }
                         String result = resultField(resultText, "result");
                         String usedManager = resultField(resultText, "manager");
                         if ("done".equals(result) && rc == 0) {
                             log(s(R.string.root_done));
                             try {
-                                String id = ShizukuShell.shell("su -c id 2>&1").trim();
+                                // Bounded probe: a manager-side su prompt must not
+                                // block the job thread after root already succeeded.
+                                String id = ShizukuShell.shell(SU_ID_PROBE_CMD).trim();
                                 if (!id.isEmpty()) log("su -c id: " + id);
                             } catch (Throwable ignored) {
                             }
@@ -1311,6 +1392,17 @@ public class MainActivity extends Activity {
                                     rc, "parked_zombie");
                             log(s(R.string.root_failed_parked));
                             failed = true;
+                        } else if (receiptReady) {
+                            // The receipt holds this run's proof even though the
+                            // shell result was lost; do not report a false failure.
+                            finishFromReceipt(mode,
+                                    usedManager.isEmpty() ? mgrPkg : usedManager);
+                        } else if ("98260".equals(mode) && recoveryRootProbe()) {
+                            // The module is live even though run.sh reported a
+                            // failure before the payload printed its proof.
+                            log(s(R.string.root_recovered_by_probe));
+                            finishFromReceipt(mode,
+                                    usedManager.isEmpty() ? mgrPkg : usedManager);
                         } else {
                             RunHistory.saveResult(this, RunHistory.STATUS_FAILED, mode,
                                     usedManager.isEmpty() ? mgrPkg : usedManager,
@@ -1320,33 +1412,50 @@ public class MainActivity extends Activity {
                         }
                     } catch (Throwable e) {
                         boolean recovered = false;
+                        String failure = RunFailure.describe(e);
+                        boolean shizukuDied =
+                                "shizuku_process_died".equals(RunFailure.codeOf(e));
                         if (runStarted && receipt != null) {
                             log(s(R.string.module_recovery_wait));
                             long receiptTimeoutMs;
                             if ("99491".equals(mode))
                                 receiptTimeoutMs = MODULE_RECOVERY_TIMEOUT_99491_MS;
-                            else if ("onesu".equals(Managers.flavorOfPackage(mgrPkg)))
-                                receiptTimeoutMs = MODULE_RECOVERY_TIMEOUT_ONSU_MS;
-                            else
-                                receiptTimeoutMs = MODULE_RECOVERY_TIMEOUT_MS;
-                            if (waitForRecoveryReceipt(receipt, receiptTimeoutMs)) {
-                                recovered = true;
-                                String used = Managers.AUTO.equals(mgrPkg)
+                            else {
+                                // "auto" is resolved by run.sh; use the installed
+                                // manager's flavor so OneSU gets its full late-load
+                                // receipt window instead of the short default.
+                                String timeoutPkg = Managers.AUTO.equals(mgrPkg)
                                         ? resolveManagerPkg(Managers.AUTO) : mgrPkg;
-                                if (used == null || used.isEmpty())
-                                    used = mgrPkg;
-                                RunHistory.saveResult(this, RunHistory.STATUS_DONE,
-                                        mode, used, 0, "");
-                                log(s(R.string.root_done));
-                                launchManager(used);
+                                if ("onesu".equals(Managers.flavorOfPackage(timeoutPkg)))
+                                    receiptTimeoutMs = MODULE_RECOVERY_TIMEOUT_ONSU_MS;
+                                else
+                                    receiptTimeoutMs = MODULE_RECOVERY_TIMEOUT_MS;
+                            }
+                            if (waitForRecoveryReceipt(receipt, extReceipt,
+                                                       receiptTimeoutMs)) {
+                                recovered = true;
+                                finishFromReceipt(mode, mgrPkg);
+                            } else if (shizukuDied && "98260".equals(mode)
+                                    && recoveryRootProbe()) {
+                                recovered = true;
+                                log(s(R.string.root_recovered_after_shizuku_stop));
+                                finishFromReceipt(mode, mgrPkg);
                             }
                         }
                         if (!recovered) {
-                            failed = true;
-                            RunHistory.saveResult(this, RunHistory.STATUS_ERROR,
-                                    mode, mgrPkg, -1, String.valueOf(e));
-                            // Log before exporting so the exported log includes the error.
-                            log(s(R.string.run_failed_prefix) + e);
+                            if (shizukuDied && "98260".equals(mode)) {
+                                RunHistory.saveResult(this,
+                                        RunHistory.STATUS_UNVERIFIED,
+                                        mode, mgrPkg, -1, failure);
+                                log(s(R.string.root_unverified_after_shizuku_stop));
+                                log(failure);
+                            } else {
+                                failed = true;
+                                RunHistory.saveResult(this, RunHistory.STATUS_ERROR,
+                                        mode, mgrPkg, -1, failure);
+                                // Log before exporting so the exported log includes the error.
+                                log(s(R.string.run_failed_prefix) + failure);
+                            }
                         }
                     } finally {
                         exportLogToSdcard();
@@ -1360,6 +1469,17 @@ public class MainActivity extends Activity {
             return;
         }
         runOnUiThread(this::applyJobState);
+    }
+
+    /** Marks the run done from the app receipt when the shell result was lost. */
+    private void finishFromReceipt(String mode, String mgrPkg) {
+        String used = Managers.AUTO.equals(mgrPkg)
+                ? resolveManagerPkg(Managers.AUTO) : mgrPkg;
+        if (used == null || used.isEmpty())
+            used = mgrPkg;
+        RunHistory.saveResult(this, RunHistory.STATUS_DONE, mode, used, 0, "");
+        log(s(R.string.root_done));
+        launchManager(used);
     }
 
     private boolean managerInstalled(String pkg) {
@@ -1537,21 +1657,15 @@ public class MainActivity extends Activity {
                         RunHistory.saveResult(this, RunHistory.STATUS_RUNNING,
                                 "clean", "", -1, "");
                         log(s(R.string.cleaning));
-                        String d = ShizukuShell.shellQuote(AssetDeployer.WORK);
-                        String fallback = "rm -rf " + d + "; echo CLEAN_OK";
-                        String cmd = "if [ -f "
-                                + ShizukuShell.shellQuote(AssetDeployer.WORK + "/clean.sh")
-                                + " ]; then sh "
-                                + ShizukuShell.shellQuote(AssetDeployer.WORK + "/clean.sh")
-                                + "; else " + fallback + "; fi";
-                        log(ShizukuShell.shell(cmd));
+                        log(AssetDeployer.runClean(this));
                         RunHistory.saveResult(this, RunHistory.STATUS_CLEAN_OK,
                                 "clean", "", 0, "");
                     } catch (Throwable e) {
                         failed = true;
+                        String failure = RunFailure.describe(e);
                         RunHistory.saveResult(this, RunHistory.STATUS_CLEAN_FAILED,
-                                "clean", "", -1, String.valueOf(e));
-                        log(s(R.string.clean_failed_prefix) + e);
+                                "clean", "", -1, failure);
+                        log(s(R.string.clean_failed_prefix) + failure);
                     } finally {
                         if (failed)
                             runOnUiThread(this::showDiagnosticsDialog);
@@ -1573,6 +1687,8 @@ public class MainActivity extends Activity {
             res = R.string.result_status_done;
         else if (RunHistory.STATUS_PARKED.equals(status))
             res = R.string.result_status_parked;
+        else if (RunHistory.STATUS_UNVERIFIED.equals(status))
+            res = R.string.result_status_unverified;
         else if (RunHistory.STATUS_ERROR.equals(status))
             res = R.string.result_status_error;
         else if (RunHistory.STATUS_CLEAN_OK.equals(status))
@@ -1632,17 +1748,16 @@ public class MainActivity extends Activity {
                     appendShellLog(all, log[0], log[1]);
                 }
                 all.append("===== UI log =====\n").append(uiLog);
-                byte[] data = all.toString().getBytes(StandardCharsets.UTF_8);
-                Process p = ShizukuShell.shellProcess("cat > /sdcard/rootmygalaxy.log");
-                try (OutputStream out = p.getOutputStream()) {
-                    out.write(data);
-                    out.flush();
-                }
-                int rc = p.waitFor();
-                if (rc == 0)
+                byte[] data = Diagnostics.redact(all.toString())
+                        .getBytes(StandardCharsets.UTF_8);
+                ShizukuShell.ExecResult result = ShizukuShell.exec(
+                        "cat > /sdcard/rootmygalaxy.log",
+                        out -> out.write(data),
+                        ShizukuShell.SHELL_TIMEOUT_MS, "log export");
+                if (result.rc == 0)
                     log(s(R.string.export_done));
                 else
-                    log(s(R.string.export_failed_rc_prefix) + rc);
+                    log(s(R.string.export_failed_rc_prefix) + result.rc);
             } catch (Throwable e) {
                 if (!ShizukuShell.isAvailable())
                     log(s(R.string.export_skipped_shizuku));
@@ -1762,7 +1877,8 @@ public class MainActivity extends Activity {
             Toast.makeText(this, s(R.string.log_empty), Toast.LENGTH_SHORT).show();
             return;
         }
-        if (!copyToClipboard("Root My Galaxy log", joinLines(lines))) {
+        if (!copyToClipboard("Root My Galaxy log",
+                Diagnostics.redact(joinLines(lines)))) {
             Toast.makeText(this, s(R.string.clipboard_unavailable),
                     Toast.LENGTH_SHORT).show();
             return;

@@ -4,6 +4,38 @@ Release notes for Root My Galaxy (S25). The APK is attached to
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases),
 not committed to git.
 
+## v2.1.3
+
+First-run reliability fix for CVE-2026-98260 when Shizuku stops during
+KernelSU Next `late-load`, plus recovery and diagnostics cleanup.
+
+- **98260 first run no longer needs a second One-Tap Root tap**: after the
+  late-load marker appears and `kernelsu` is live, the launcher first writes
+  `root.receipt` to the app's external files dir (shell context can write it
+  without `su`). If that fails, it retries after GRANT_ROOT with the cgroup
+  escape attempt, direct private write, then a bounded `su` fallback (dropped
+  back to the original shell uid) every 500 ms until success or a 60 s
+  timeout after the payload child exits.
+- **No more 90-second false wait**: the KSUN receipt window is 90 s to cover
+  the KernelSU Next `late-load` stage window. When either receipt exists, the
+  app skips reading `result.env`, finishes the run, and opens the manager
+  immediately; a same-boot unverified or failed 98260 result is upgraded to
+  done once root is confirmed.
+- **Recovery and diagnostics**: bounded Shizuku shell execution, deploy and
+  log export timeouts, atomic app log writes, redacted exports, a neutral
+  skip message when Shizuku is stopped, and clearer failure codes. The
+  ineffective app-process `/proc/modules` and `/sys/module/kernelsu` check
+  was removed; module checks run in the shell-context launcher and `run.sh`.
+- **Cleanup**: `clean.sh` also removes leftover root staging files and the
+  `/sdcard/timeroot.log` snapshot while keeping parked exploit processes and
+  this boot's 99491 stage marker intact.
+- **Version bump**: app 2.1.2 to 2.1.3 (`versionCode` 5 to 6); release
+  artifact renamed to `RootMyGalaxy-S25-v2.1.3.apk`.
+- Device-tested on 2026-12-29: first-run success on SM-S9380 with KernelSU
+  Next v3.4.2 for CVE-2026-98260; the app opened the manager without a
+  second tap. OneSU, KernelSU v3.3.2, CVE-2026-99491 rebuilds and other
+  manager pairs remain not tested on a real device for this build.
+
 ## v2.1.2
 
 First-run one-tap root for both CVE-2026-98260 and CVE-2026-99491: the

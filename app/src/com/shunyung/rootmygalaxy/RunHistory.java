@@ -24,6 +24,7 @@ final class RunHistory {
     static final String STATUS_DONE = "done";
     static final String STATUS_FAILED = "failed";
     static final String STATUS_PARKED = "parked";
+    static final String STATUS_UNVERIFIED = "unverified";
     static final String STATUS_ERROR = "error";
     static final String STATUS_CLEAN_OK = "clean_ok";
     static final String STATUS_CLEAN_FAILED = "clean_failed";
@@ -69,14 +70,34 @@ final class RunHistory {
             //noinspection ResultOfMethodCallIgnored
             file.delete();
         }
+        File tmp = new File(file.getParentFile(), LOG_FILE + ".tmp");
+        if (tmp.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        }
     }
 
     static synchronized void saveLog(Context context, List<String> lines) {
-        try (FileOutputStream out = new FileOutputStream(logFile(context), false)) {
-            for (String line : lines) {
-                out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+        File file = logFile(context);
+        File tmp = new File(file.getParentFile(), LOG_FILE + ".tmp");
+        try {
+            try (FileOutputStream out = new FileOutputStream(tmp, false)) {
+                for (String line : lines) {
+                    out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            // Replace atomically so a process kill cannot leave a half log.
+            if (!tmp.renameTo(file)) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+                if (!tmp.renameTo(file)) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                }
             }
         } catch (IOException ignored) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
         }
     }
 

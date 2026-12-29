@@ -35,16 +35,16 @@ Kernel offsets derived from `boot.img`:
 
 ## APK
 
-Signed APK: `RootMyGalaxy-S25-v2.1.2.apk`, attached to
+Signed APK: `RootMyGalaxy-S25-v2.1.3.apk`, attached to
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases).
 Release APKs are not committed to git.
 
-SHA-256: `016216e7a0f8ecc9e04b20bcef498bacacc8a8ea498e78cf62ece85deb9ef0c8`
+SHA-256: `8c1dc8baa8a67650d39b7a2f8af97a9a091e10c6d59b823bfcfe909a0c6f102e`
 
 Release notes and device-test status: [`CHANGELOG.md`](CHANGELOG.md).
 
 - Package: `com.shunyung.rootmygalaxy.s25`
-- App name: `Root My Galaxy` (version 2.1.2)
+- App name: `Root My Galaxy` (version 2.1.3)
 - Interface language: English by default; Traditional Chinese toggle in the
   top-right corner
 - UI: dark interface with status card, separate root status and Shizuku
@@ -77,7 +77,7 @@ for `pa3q-S9380ZHSFDZL1` (`cve-2026-98260-app.so`): timer UAF -> pipe
 read/write -> fake work -> `call_usermodehelper` -> `uhexec` -> paired KSud
 late-load. Only the Root My Galaxy paired `ksud` assets are used; the
 OneSU Manager asset (`ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`) embeds the S9380
-module built from OneSU-Manager v1.0. In this v2.1.2 build the OneSU module
+module built from OneSU-Manager v1.0. In this build the OneSU module
 is built with the official OneSU Manager v1.0 certificate (`0x358`, SHA-256
 `bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`) so
 `track_throne()` can crown `one.su.kernelsu`; the upstream OneSU Kbuild
@@ -131,21 +131,30 @@ candidate after a burst miss. If the payload fails and parks a zombie before
 loading the module (for example `marker pfn verify failed`), `run.sh` now
 writes `result=parked` to `result.env` and prints `FAIL=parked_zombie`
 immediately instead of waiting 600s, and requires a reboot before another
-attempt. The launcher parent detaches into its own session. When `kernelsu`
-appears in `/proc/modules`, it takes root through GRANT_ROOT, moves itself out
-of the Shizuku session cgroup, and after this run's UMH late-load `outer_rc=`
-marker appears writes a private receipt into the app's files directory directly
-as root (one `su` fallback call if GRANT_ROOT fails). The 99491 binary writes the same kind of
-receipt after its late-load completion check and ignores SIGHUP/SIGPIPE so it
-survives Shizuku stopping. KernelSU Next `late-load` daemonizes, so 99491 waits
-up to 45s for the manager restart by matching the package in `/proc/*/cmdline`
-without running `su`, and logs its progress to the app-private
-`root.endgame.log` (shown in diagnostics). The 99491 receipt is written only after the full verification and cleanup
-finish. For 98260 with OneSU, the launcher skips the receipt and `run.sh` writes it
-only after `wait_onesu_late_load` and `su` verification succeed; the app waits
-up to 75s for OneSU and 20s for KSUN. The app polls for the receipt every
-250ms (up to 90s for 99491) and completes immediately when it appears, with no
-fixed 15s settle window. When Shizuku is not running, log export is skipped with a neutral
+attempt. The launcher parent detaches into its own session. `kernelsu` is checked in
+`/proc/modules` by the shell-context launcher and `run.sh`, not by the app
+process. After this run's UMH late-load `outer_rc=` marker exists and
+`kernelsu` is live, the launcher first tries to write `root.receipt` into the
+app's external files dir (the shell context can write it without `su`). If
+that fails, every 500 ms it retries after taking root through GRANT_ROOT (with
+the cgroup escape attempt): direct write to the private receipt as root, then
+a bounded `su` fallback (dropped back to the original shell uid) until success
+or a 60 s timeout after the payload child exits. The launcher stays alive
+until the payload child exits so `run.sh` cannot report a failure before the
+proof appears. The 99491 binary writes its receipt after its late-load
+completion check and ignores SIGHUP/SIGPIPE so it survives Shizuku stopping;
+it waits up to 45s for the manager restart by matching the package in
+`/proc/*/cmdline` without running `su`, and logs progress to the app-private
+`root.endgame.log` (shown in diagnostics). Its receipt is written only after
+the full verification and cleanup finish. For 98260 with OneSU, the launcher
+skips the receipt and `run.sh` writes it only after `wait_onesu_late_load` and
+`su` verification succeed; the app waits up to 75s for OneSU and 90s for
+KSUN. The app polls both receipt locations every 250ms and completes
+immediately when either appears, with no fixed 15s settle window. If Shizuku
+stops during late-load and no receipt is available, the run is recorded as
+unverified instead of error; a failed `run.sh` result followed by a successful
+root probe completes the run, and the root status check upgrades a same-boot
+unverified or failed 98260 result to done once root is confirmed. When Shizuku is not running, log export is skipped with a neutral
 message instead of a failure line. An earlier build was device-tested
 with KernelSU v3.3.2 on both exploits (CVE-2026-98260 and CVE-2026-99491).
 On 2026-12-25, first-run success on SM-S9380 was observed with KernelSU Next
@@ -161,7 +170,7 @@ a real device yet.
 1. Install and start Shizuku (ADB or wireless debugging authorization).
 2. Install a supported SU manager APK (OneSU Manager v1.0, KernelSU v3.3.2,
    or KernelSU-Next v3.4.2).
-3. Install `RootMyGalaxy-S25-v2.1.2.apk`.
+3. Install `RootMyGalaxy-S25-v2.1.3.apk`.
 4. Open Root My Galaxy, choose the exploit (98260 or 99491) and the manager,
    and tap "One-Tap Root".
 5. After granting Shizuku permission, the flow deploys assets, elevates
@@ -211,7 +220,7 @@ and runs the full consistency checks. `bash build_apk.sh` alone checks that
 the version files are in sync and builds the APK.
 
 Output: `dist/RootMyGalaxy-S25-v<versionName>.apk` (currently
-`dist/RootMyGalaxy-S25-v2.1.2.apk`)
+`dist/RootMyGalaxy-S25-v2.1.3.apk`)
 
 `build_apk.sh` rebuilds the 99491 binary with `scripts/rebuild_s26u.sh` and
 replaces `app/assets/s26u_99491` only when the rebuilt file differs.

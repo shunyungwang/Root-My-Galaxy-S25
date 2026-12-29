@@ -21,6 +21,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeSet;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 final class AssetDeployer {
     static final String WORK = "/data/local/tmp/cve98260";
@@ -33,6 +35,8 @@ final class AssetDeployer {
     private static final int MODE_FILE = 0644;
     private static final int SHELL_UID = 2000;
     private static final int SHELL_GID = 2000;
+    private static final long DEPLOY_TIMEOUT_MS = 30_000L;
+    private static final long CLEAN_TIMEOUT_MS = 15_000L;
 
     private AssetDeployer() {
     }
@@ -41,9 +45,9 @@ final class AssetDeployer {
                                 KernelProfiles.Profile activeProfile,
                                 String mode) throws Exception {
         if (profiles == null || activeProfile == null)
-            throw new IllegalStateException("No matching kernel profile");
+            throw new RunFailure("profile_missing", "No matching kernel profile");
         if (activeProfile.exploit(mode) == null)
-            throw new IllegalStateException("profile " + activeProfile.id
+            throw new RunFailure("profile_exploit_missing", "profile " + activeProfile.id
                     + " has no exploit " + mode);
         ArrayList<String> names = new ArrayList<>();
         for (String n : BASE_ASSETS)
@@ -85,9 +89,9 @@ final class AssetDeployer {
                 cmd.append(' ').append(ShizukuShell.shellQuote(dir));
         }
         cmd.append(" && tar xf - 2>&1");
-        Process p = ShizukuShell.shellProcess(cmd.toString());
+        ShizukuShell.ExecResult result;
         try {
-            try (OutputStream out = p.getOutputStream()) {
+            result = ShizukuShell.exec(cmd.toString(), out -> {
                 long mtime = System.currentTimeMillis() / 1000L;
                 for (String name : names) {
                     EntryMeta meta = expected.get(name);
@@ -100,23 +104,89 @@ final class AssetDeployer {
                 soMeta.size = soData.length;
                 writeTarEntry(out, "libmagicroot.so", soMeta.mode, soData, mtime);
                 out.write(new byte[1024]);
-                out.flush();
-            }
+            }, DEPLOY_TIMEOUT_MS, "asset deploy");
+        } catch (RunFailure e) {
+            if ("internal_error".equals(e.code))
+                throw new RunFailure("deploy_tar_failed", "tar deploy failed: " + e, e);
+            throw e;
+        }
+        if (result.rc != 0)
+            throw new RunFailure("deploy_tar_failed", "tar deploy failed rc=" + result.rc
+                    + (result.output.trim().isEmpty() ? "" : ": " + result.output.trim()));
+
+        verify(expected);
+        JobController.log(Strings.get(context, R.string.deploy_complete));
+    }
+
+    /**
+     * Runs the APK's current clean.sh through Shizuku (CLEAN_WORK=WORK) so a
+     * stale deployed copy cannot limit cleanup to the work directory.
+     */
+    static String runClean(Context context) throws Exception {
+        byte[] data;
+        try (InputStream in = context.getAssets().open("clean.sh")) {
+            data = normalizeLf(readAllBytes(in));
+        }
+        String cmd = "export CLEAN_WORK=" + ShizukuShell.shellQuote(WORK)
+                + "; exec sh -s 2>&1";
+        Process p = ShizukuShell.shellProcess(cmd);
+        AtomicReference<String> outHolder = new AtomicReference<>("");
+        AtomicReference<Throwable> errHolder = new AtomicReference<>();
+        String timeoutMessage = "clean script timed out after "
+                + (CLEAN_TIMEOUT_MS / 1000L) + "s";
+        long deadline = System.nanoTime()
+                + TimeUnit.MILLISECONDS.toNanos(CLEAN_TIMEOUT_MS);
+        try {
+            // Shell I/O can block forever when Shizuku hangs, so write stdin
+            // and read stdout on one daemon thread and bound the whole
+            // operation from this thread.
+            Thread io = new Thread(() -> {
+                try {
+                    try (OutputStream out = p.getOutputStream()) {
+                        out.write(data);
+                        out.flush();
+                    }
+                    try (InputStream in = p.getInputStream()) {
+                        outHolder.set(readAll(in));
+                    }
+                } catch (Throwable e) {
+                    errHolder.set(e);
+                }
+            }, "rootmygalaxy-clean-io");
+            io.setDaemon(true);
+            io.start();
+            io.join(remainingMs(deadline));
+            if (io.isAlive())
+                throw new RunFailure("clean_timeout", timeoutMessage);
+            Throwable ioError = errHolder.get();
+            if (ioError != null)
+                throw ioError;
+            if (!p.waitFor(remainingMs(deadline), TimeUnit.MILLISECONDS))
+                throw new RunFailure("clean_timeout", timeoutMessage);
+            String outText = outHolder.get();
+            int rc = p.exitValue();
+            if (rc != 0)
+                throw new RunFailure("clean_failed", "clean script failed rc=" + rc
+                        + (outText.trim().isEmpty() ? "" : ": " + outText.trim()));
+            return outText;
         } catch (Throwable e) {
             try {
                 p.destroy();
             } catch (Throwable ignored) {
             }
-            throw e;
+            if (e instanceof RunFailure)
+                throw (RunFailure) e;
+            String code = RunFailure.codeOf(e);
+            if (!"internal_error".equals(code))
+                throw new RunFailure(code, "clean interrupted: " + e, e);
+            throw new RunFailure("clean_failed", "clean script failed: " + e, e);
         }
-        String outText = readAll(p.getInputStream());
-        int rc = p.waitFor();
-        if (rc != 0)
-            throw new IllegalStateException("tar deploy failed rc=" + rc
-                    + (outText.trim().isEmpty() ? "" : ": " + outText.trim()));
+    }
 
-        verify(expected);
-        JobController.log(Strings.get(context, R.string.deploy_complete));
+    /** Remaining time until a deadline, clamped to >= 1 ms so join(0) never waits forever. */
+    private static long remainingMs(long deadlineNanos) {
+        return Math.max(1L,
+                TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
     }
 
     private static void writeTarEntry(OutputStream out, String name, int mode,
@@ -133,13 +203,14 @@ final class AssetDeployer {
         return f != null && f.isFile() ? f.getAbsolutePath() : WORK + "/libmagicroot.so";
     }
 
-    private static File nativeSo(Context context) {
+    private static File nativeSo(Context context) throws RunFailure {
         File so = nativeSoFile(context);
         if (so == null)
-            throw new IllegalStateException(
+            throw new RunFailure("native_lib_missing",
                     "nativeLibraryDir unavailable; cannot deploy libmagicroot.so");
         if (!so.isFile())
-            throw new IllegalStateException("Missing " + so + " — reinstall the APK and retry");
+            throw new RunFailure("native_lib_missing",
+                    "Missing " + so + " — reinstall the APK and retry");
         return so;
     }
 
@@ -295,7 +366,8 @@ final class AssetDeployer {
             int sp1 = s.indexOf(' ');
             int sp2 = sp1 < 0 ? -1 : s.indexOf(' ', sp1 + 1);
             if (sp1 < 0 || sp2 < 0)
-                throw new IllegalStateException("unexpected stat output: " + s);
+                throw new RunFailure("deploy_verify_failed",
+                        "unexpected stat output: " + s);
             String name = s.substring(0, sp1);
             EntryMeta e = expected.get(name);
             if (e == null)
@@ -306,19 +378,22 @@ final class AssetDeployer {
                 size = Long.parseLong(s.substring(sp1 + 1, sp2));
                 mode = Integer.parseInt(s.substring(sp2 + 1), 8);
             } catch (NumberFormatException ex) {
-                throw new IllegalStateException("unexpected stat output: " + s);
+                throw new RunFailure("deploy_verify_failed",
+                        "unexpected stat output: " + s);
             }
             if (size != e.size)
-                throw new IllegalStateException(name + " write incomplete written="
-                        + size + " expected=" + e.size);
+                throw new RunFailure("deploy_verify_failed",
+                        name + " write incomplete written="
+                                + size + " expected=" + e.size);
             if (mode != e.mode)
-                throw new IllegalStateException(name + " mode="
+                throw new RunFailure("deploy_verify_failed", name + " mode="
                         + Integer.toOctalString(mode) + " expected="
                         + Integer.toOctalString(e.mode));
             seen++;
         }
         if (seen != expected.size())
-            throw new IllegalStateException("deploy verification saw " + seen
-                    + " of " + expected.size() + " files");
+            throw new RunFailure("deploy_verify_failed",
+                    "deploy verification saw " + seen
+                            + " of " + expected.size() + " files");
     }
 }

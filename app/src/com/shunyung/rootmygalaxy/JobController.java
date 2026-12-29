@@ -35,6 +35,9 @@ final class JobController {
 
     private static final String TAG = "RootMyGalaxy";
     private static final int MAX_LINES = 600;
+    // Compact the persisted log every N trimmed lines instead of rewriting
+    // the whole file for each new line after the cap is reached.
+    private static final int TRIM_REWRITE_EVERY = 32;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ThreadLocal<SimpleDateFormat> TS = ThreadLocal.withInitial(
             () -> new SimpleDateFormat("HH:mm:ss", Locale.US));
@@ -45,6 +48,7 @@ final class JobController {
 
     private static final Object LOG_LOCK = new Object();
     private static final ArrayList<String> lines = new ArrayList<>();
+    private static int trimmedSinceRewrite;
     private static boolean notifyPosted;
     private static volatile Listener listener;
     private static volatile Context appContext;
@@ -62,6 +66,8 @@ final class JobController {
         synchronized (LOG_LOCK) {
             if (lines.isEmpty()) {
                 lines.addAll(RunHistory.loadLog(appContext));
+                if (lines.size() > MAX_LINES)
+                    lines.subList(0, lines.size() - MAX_LINES).clear();
             }
         }
     }
@@ -99,6 +105,7 @@ final class JobController {
         appContext = app;
         synchronized (LOG_LOCK) {
             lines.clear();
+            trimmedSinceRewrite = 0;
         }
         RunHistory.resetLog(app);
         notifyLogsChanged();
@@ -171,10 +178,14 @@ final class JobController {
                 lines.subList(0, excess).clear();
             Context context = appContext;
             if (context != null) {
-                if (trimmed)
+                // Append each line and compact only periodically once trimmed;
+                // restoreLog drops any excess lines on reload.
+                if (trimmed && ++trimmedSinceRewrite >= TRIM_REWRITE_EVERY) {
+                    trimmedSinceRewrite = 0;
                     RunHistory.saveLog(context, lines);
-                else
+                } else {
                     RunHistory.appendLog(context, line);
+                }
             }
             if (notifyPosted)
                 return;

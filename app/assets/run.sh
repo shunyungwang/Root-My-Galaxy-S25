@@ -71,7 +71,7 @@ if grep -q '^kernelsu ' /proc/modules; then
         echo "FAIL=precheck"
         exit 1
     fi
-    OUT=$(su -c id 2>&1)
+    OUT=$(su_id_probe)
     rc=$?
     echo "$OUT"
     if [ "$rc" -eq 0 ] && echo "$OUT" | grep -q 'u:r:ksu:s0'; then
@@ -80,7 +80,7 @@ if grep -q '^kernelsu ' /proc/modules; then
     fi
     echo "[ksu] shell su unavailable; trying GRANT_ROOT bootstrap"
     if "$D/magicroot" ksugrant; then
-        OUT=$(su -c id 2>&1)
+        OUT=$(su_id_probe)
         rc=$?
         echo "$OUT"
         if [ "$rc" -eq 0 ] && echo "$OUT" | grep -q 'u:r:ksu:s0'; then
@@ -197,8 +197,8 @@ META="$D/run-meta.log"
 PLOG="$D/payload.log"
 : > "$PLOG"
 
-# Keep a live snapshot on /sdcard so the log can be read even while the
-# payload is still waiting (the app export can be blocked during a job).
+# Keep a redacted live snapshot on /sdcard so the log can be read even while
+# the payload is still waiting (the app export can be blocked during a job).
 ACTION_LOG=/data/local/tmp/w/umh-action.log
 snapshot_logs() {
     {
@@ -211,7 +211,7 @@ snapshot_logs() {
         cat "$ACTION_LOG" 2>/dev/null
         echo "===== raw umh_action.sh ====="
         cat /data/local/tmp/w/umh_action.sh 2>/dev/null
-    } > /sdcard/timeroot.log 2>/dev/null
+    } 2>/dev/null | redact_log > /sdcard/timeroot.log 2>/dev/null
 }
 
 # OneSU's `late-load` daemonizes before it runs the module stages and only
@@ -258,7 +258,15 @@ receipt_path_valid() {
 write_receipt_su() {
     _wrs_path=${CVE_RECEIPT_FILE:-}
     receipt_path_valid "$_wrs_path" || return 1
-    su -c "printf 'result=done\nmanager=$MGR\nproof=CVE98260_APP_ROOT_PROOF\n' > '$_wrs_path' && chmod 644 '$_wrs_path'" </dev/null >/dev/null 2>&1
+    case "$_wrs_path" in
+        *\'*) return 1 ;;
+    esac
+    _wrs_cmd="printf 'result=done\nmanager=$MGR\nproof=CVE98260_APP_ROOT_PROOF\n' > '$_wrs_path' && chmod 644 '$_wrs_path'"
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 5 su -c "$_wrs_cmd" </dev/null >/dev/null 2>&1
+    else
+        su -c "$_wrs_cmd" </dev/null >/dev/null 2>&1
+    fi
 }
 
 START_TS=$(date +%s)
@@ -310,6 +318,25 @@ while :; do
         fi
     fi
     if ! kill -0 "$launcher_pid" 2>/dev/null; then
+        if [ "$ksu_live" = 0 ]; then
+            # Shizuku can be stopped during late-load and take the launcher
+            # with it.  The timer and UMH work are already queued, so give the
+            # module a few seconds to appear before failing this run.
+            _ldead_wait=0
+            while [ "$_ldead_wait" -lt 5 ]; do
+                sleep 1
+                _ldead_wait=$((_ldead_wait + 1))
+                flush_payload_log
+                if [ "$proof_seen" = 1 ] || \
+                   grep -q '^kernelsu ' /proc/modules 2>/dev/null; then
+                    break
+                fi
+            done
+        fi
+        if [ "$proof_seen" = 1 ] || \
+           grep -q '^kernelsu ' /proc/modules 2>/dev/null; then
+            ok=1
+        fi
         break
     fi
     # Write the live /sdcard snapshot only when new output arrived (at most
@@ -351,12 +378,12 @@ if [ "$ok" = 1 ] && grep -q '^kernelsu ' /proc/modules; then
         ONE_LATE_RC=$?
     fi
     echo "[umh] module live; probing su"
-    OUT=$(su -c id 2>&1)
+    OUT=$(su_id_probe)
     rc=$?
     echo "su -c id: $OUT"
     if [ "$rc" -eq 0 ] && echo "$OUT" | grep -q 'u:r:ksu:s0'; then
         echo "[umh] su verified"
-        if [ "$FLAVOR" = "onesu" ] && [ "$ONE_LATE_RC" -eq 0 ]; then
+        if [ "$FLAVOR" != "onesu" ] || [ "$ONE_LATE_RC" -eq 0 ]; then
             write_receipt_su || true
         fi
         result_write done "$MGR"
@@ -364,11 +391,11 @@ if [ "$ok" = 1 ] && grep -q '^kernelsu ' /proc/modules; then
     fi
     echo "[umh] shell su probe failed rc=$rc; trying GRANT_ROOT bootstrap"
     if "$D/magicroot" ksugrant >/dev/null 2>&1; then
-        OUT=$(su -c id 2>&1)
+        OUT=$(su_id_probe)
         rc=$?
         echo "su -c id: $OUT"
         if [ "$rc" -eq 0 ] && echo "$OUT" | grep -q 'u:r:ksu:s0' && \
-           [ "$FLAVOR" = "onesu" ] && [ "$ONE_LATE_RC" -eq 0 ]; then
+           { [ "$FLAVOR" != "onesu" ] || [ "$ONE_LATE_RC" -eq 0 ]; }; then
             write_receipt_su || true
         fi
     fi

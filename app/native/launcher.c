@@ -35,6 +35,23 @@ extern int cve98260_main(int argc, char **argv);
 extern int cve98260_wait(int shell_mode);
 extern int cve98260_grant_root(void);
 
+#define RECEIPT_POLL_MS 50
+#define RECEIPT_RETRY_MS 500
+#define RECEIPT_SU_TIMEOUT_MS 3000
+
+/* Original shell uid/gid before GRANT_ROOT; su is most reliable from it. */
+static uid_t receipt_su_uid = (uid_t)-1;
+static gid_t receipt_su_gid = (gid_t)-1;
+
+static long long now_ms(void)
+{
+    struct timespec ts;
+
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+        return 0;
+    return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
+}
+
 static int valid_token(const char *s)
 {
     const unsigned char *p;
@@ -174,10 +191,7 @@ static int action_late_load_done(const char *path, time_t start_ts)
     return found;
 }
 
-/*
- * Fallback: write the app's private receipt with one su call when this parent
- * is not root.  There is no retry loop.
- */
+/* Fallback: write the app's private receipt through a bounded su call. */
 static int write_app_receipt(const char *path, const char *mgr)
 {
     char cmd[1400];
@@ -201,6 +215,11 @@ static int write_app_receipt(const char *path, const char *mgr)
 
         signal(SIGHUP, SIG_IGN);
         signal(SIGPIPE, SIG_IGN);
+        if (geteuid() == 0 && receipt_su_uid != (uid_t)-1 &&
+            receipt_su_uid != 0) {
+            if (setresgid(receipt_su_gid, receipt_su_gid, receipt_su_gid) == 0)
+                (void)setresuid(receipt_su_uid, receipt_su_uid, receipt_su_uid);
+        }
         if (fd >= 0) {
             (void)dup2(fd, STDIN_FILENO);
             (void)dup2(fd, STDOUT_FILENO);
@@ -211,9 +230,29 @@ static int write_app_receipt(const char *path, const char *mgr)
         execlp("su", "su", "-c", cmd, (char *)NULL);
         _exit(127);
     }
-    while (waitpid(p, &st, 0) < 0) {
-        if (errno != EINTR)
-            return -1;
+    {
+        long long deadline = now_ms() + RECEIPT_SU_TIMEOUT_MS;
+
+        for (;;) {
+            pid_t w = waitpid(p, &st, WNOHANG);
+
+            if (w == p)
+                break;
+            if (w < 0) {
+                if (errno == EINTR)
+                    continue;
+                kill(p, SIGKILL);
+                (void)waitpid(p, &st, 0);
+                return -1;
+            }
+            if (now_ms() >= deadline) {
+                kill(p, SIGKILL);
+                while (waitpid(p, &st, 0) < 0 && errno == EINTR)
+                    ;
+                return -1;
+            }
+            usleep(50000);
+        }
     }
     return (WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 0 : -1;
 }
@@ -230,16 +269,24 @@ static int payload_mode(const char *so, const char *pkg, const char *logpath)
     pid_t pid;
     int fd;
     const char *receipt;
+    const char *receipt_ext;
     const char *flavor;
     time_t start_ts;
     int child_done = 0, child_status = 1;
-    int live_logged = 0, ready_logged = 0, receipt_attempted = 0;
-    int root_tried = 0;
+    int live_logged = 0, ready_logged = 0, receipt_done = 0;
+    int root_failed_logged = 0;
+    int direct_failed_logged = 0, su_failed_logged = 0;
+    int external_failed_logged = 0, receipt_failed_logged = 0;
     int wait_after_child_ms = 0;
+    long long next_receipt_ms = 0;
 
     if (!so || !*so || !logpath || !*logpath)
         return 2;
     start_ts = time(NULL);
+    if (receipt_su_uid == (uid_t)-1) {
+        receipt_su_uid = getuid();
+        receipt_su_gid = getgid();
+    }
     receipt_log(logpath, "launcher_start");
     if (pkg && *pkg)
         setenv("CVE98260_KSU_PACKAGE", pkg, 1);
@@ -249,13 +296,19 @@ static int payload_mode(const char *so, const char *pkg, const char *logpath)
      * finish after Shizuku stops; the payload child also gets its own. */
     (void)setsid();
     receipt = getenv("CVE_RECEIPT_FILE");
+    receipt_ext = getenv("CVE_RECEIPT_FILE_EXTERNAL");
     flavor = getenv("CVE_98260_FLAVOR");
     /* OneSU waits for its manager restart in run.sh; run.sh writes the
      * receipt only after wait_onesu_late_load and su verification succeed. */
-    if (flavor && !strcmp(flavor, "onesu"))
+    if (flavor && !strcmp(flavor, "onesu")) {
         receipt = NULL;
+        receipt_ext = NULL;
+    }
     if (receipt && (!*receipt || !pkg || !*pkg || !valid_token(receipt)))
         receipt = NULL;
+    if (receipt_ext &&
+        (!*receipt_ext || !pkg || !*pkg || !valid_token(receipt_ext)))
+        receipt_ext = NULL;
 
     pid = fork();
     if (pid < 0) {
@@ -304,54 +357,89 @@ static int payload_mode(const char *so, const char *pkg, const char *logpath)
                 return 1;
             }
         }
-        if (receipt && !receipt_attempted) {
+        if ((receipt || receipt_ext) && !receipt_done) {
             int live = kernelsu_live();
+            int ready = live && action_late_load_done(
+                    "/data/local/tmp/w/umh-action.log", start_ts);
 
             if (live && !live_logged) {
                 live_logged = 1;
                 receipt_log(logpath, "module_live");
             }
-            if (live && !root_tried) {
-                char msg[64];
-
-                root_tried = 1;
-                if (cve98260_grant_root() == 0 && geteuid() == 0) {
-                    /* GRANT_ROOT made this parent root.  Leave the Shizuku
-                     * cgroup now so late-load cannot kill it before the
-                     * marker appears, then write the receipt without su. */
-                    snprintf(msg, sizeof(msg), "root cgroup_escape=%d",
-                             escape_cgroups());
-                    receipt_log(logpath, msg);
-                } else {
-                    receipt_log(logpath, "root failed");
-                }
-            }
-            if (live && action_late_load_done("/data/local/tmp/w/umh-action.log",
-                                              start_ts)) {
-                int wr;
-
+            if (ready) {
                 if (!ready_logged) {
                     ready_logged = 1;
                     receipt_log(logpath, "late_load_ready");
                 }
-                receipt_attempted = 1;
-                wr = geteuid() == 0
-                        ? write_receipt_file(receipt, pkg)
-                        : write_app_receipt(receipt, pkg);
-                if (wr == 0)
-                    receipt_log(logpath, "receipt_written");
-                else
-                    receipt_log(logpath, "receipt_failed");
-                if (!child_done)
-                    return 0;
+                if (now_ms() >= next_receipt_ms) {
+                    int wr = -1;
+                    int wrote_external = 0;
+
+                    /* Shell context can write the app's external receipt
+                     * without su; internal direct/su are fallbacks. */
+                    if (receipt_ext &&
+                        write_receipt_file(receipt_ext, pkg) == 0) {
+                        wr = 0;
+                        wrote_external = 1;
+                    } else {
+                        if (receipt_ext && !external_failed_logged) {
+                            external_failed_logged = 1;
+                            receipt_log(logpath, "receipt_external_failed");
+                        }
+                        if (geteuid() != 0) {
+                            if (cve98260_grant_root() == 0 && geteuid() == 0) {
+                                char msg[64];
+
+                                snprintf(msg, sizeof(msg),
+                                         "root cgroup_escape=%d",
+                                         escape_cgroups());
+                                receipt_log(logpath, msg);
+                            } else if (!root_failed_logged) {
+                                root_failed_logged = 1;
+                                receipt_log(logpath, "root failed");
+                            }
+                        }
+                        if (receipt && geteuid() == 0)
+                            wr = write_receipt_file(receipt, pkg);
+                        if (wr != 0) {
+                            if (!direct_failed_logged) {
+                                direct_failed_logged = 1;
+                                receipt_log(logpath, "receipt_direct_failed");
+                            }
+                            if (receipt)
+                                wr = write_app_receipt(receipt, pkg);
+                            if (wr != 0 && !su_failed_logged) {
+                                su_failed_logged = 1;
+                                receipt_log(logpath, "receipt_su_failed");
+                            }
+                        }
+                    }
+                    if (wr == 0) {
+                        receipt_done = 1;
+                        receipt_log(logpath, wrote_external
+                                ? "receipt_written_external"
+                                : "receipt_written");
+                    } else {
+                        next_receipt_ms = now_ms() + RECEIPT_RETRY_MS;
+                    }
+                }
             }
         }
         if (child_done) {
-            if (!receipt || receipt_attempted || wait_after_child_ms >= 12000)
+            int grace_ms = live_logged ? 60000 : 12000;
+
+            if (receipt_done || (!receipt && !receipt_ext))
                 return child_status;
-            wait_after_child_ms += 250;
+            if (wait_after_child_ms >= grace_ms) {
+                if (!receipt_failed_logged) {
+                    receipt_failed_logged = 1;
+                    receipt_log(logpath, "receipt_failed");
+                }
+                return child_status;
+            }
+            wait_after_child_ms += RECEIPT_POLL_MS;
         }
-        usleep(250000);
+        usleep(RECEIPT_POLL_MS * 1000);
     }
 }
 
