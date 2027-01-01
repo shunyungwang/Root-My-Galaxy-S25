@@ -5,8 +5,8 @@
  * turns that into a persistent KernelSU install, using the same module and
  * flow as the 98260 app:
  *
- *   - fail closed unless uname -r matches a kernel profile, a KernelSU-family
- *     manager (including OneSU Manager) is installed, and the module SHA-256
+ *   - fail closed unless uname -r matches a kernel profile, a supported
+ *     KernelSU-family manager is installed, and the module SHA-256
  *     is in the whitelist generated from that profile's assets.json entries;
  *   - patch the module for this boot with ko_patch.c (vermagic, kallsyms
  *     VAs from the pinned ko-syms table, track_throne -> init_cred); the
@@ -40,7 +40,7 @@
 
 #include "s26u_runtime.h"
 #include "profile_modules.h"
-#define KSU_PKG   "one.su.kernelsu"
+#include "ksu_live.h"
 
 #define KSU_MAGIC1 0xdeadbeefU
 #define KSU_MAGIC2 0xcafebabeU
@@ -49,10 +49,6 @@
 #define KO_PATCHED "/data/local/tmp/99491-ksu-patched.ko"
 #define KSUD_STAGE "/data/local/tmp/99491-ksud"
 #define APP_PROOF "CVE99491_APP_ROOT_PROOF"
-/* KernelSU Next late-load daemonizes: its module stages share a 35s boot
- * deadline, then it force-stops and restarts the manager.  Wait long enough
- * for that restart before touching ksud, su, SELinux or feature config. */
-#define LATE_LOAD_WAIT_MS 45000L
 
 extern int ko_patch_cli(int argc, char **argv);
 extern unsigned long long g_slide;
@@ -448,30 +444,12 @@ static int su_cmd_timeout(const char *cmd, char *out, size_t cap,
     return run_argv(av, out, cap, timeout_ms);
 }
 
-static int module_live(void)
-{
-    FILE *f = fopen("/proc/modules", "r");
-    char line[256];
-    int live = 0;
-
-    if (!f)
-        return 0;
-    while (fgets(line, sizeof(line), f)) {
-        if (!strncmp(line, "kernelsu ", 9)) {
-            live = 1;
-            break;
-        }
-    }
-    fclose(f);
-    return live;
-}
-
 static int grant_root(void)
 {
     int fd = -1;
     long rc, g;
 
-    /* Try prctl-based KernelSU grant first (works on newer KSU/OneSU-family forks). */
+    /* Try prctl-based KernelSU grant first (works on newer KernelSU forks). */
     errno = 0;
     rc = syscall(SYS_prctl, 0xdeadbeefu, 0u, 0u, 0u, 0u);
     printf("[ksu] prctl grant rc=%ld errno=%d uid=%d euid=%d\n", rc, errno,
@@ -713,8 +691,6 @@ static int find_manager(char *apk, size_t apkcap, char *lib, size_t libcap,
                         int *appid)
 {
     static const char *known[] = {
-        "one.su.kernelsu",
-        "one.su.kernelsu.pr",
         "com.rifsxd.ksunext",
         "me.weishu.kernelsu",
         "com.derq31.kernelsu",
@@ -930,52 +906,6 @@ static void ensure_ksud_path(void)
         snprintf(g_ksud, sizeof(g_ksud), "%s", ks);
 }
 
-/* OneSU Manager's `late-load` daemonizes before it runs the module stages and only
- * force-stops/restarts the manager after every stage finishes.  Watching the
- * manager pid is therefore a reliable completion signal: until it changes (or
- * appears, if the manager was not running), late-load is still applying module
- * scripts.  Waiting here prevents the auto soft reboot from racing late-load,
- * which otherwise leaves modules half-applied until a second soft reboot. */
-/* Find the manager process by matching the full package name in
- * /proc/<pid>/cmdline.  No fork, no shell and no su: late-load restarts the
- * manager, and a su probe in that window can block.  cmdline keeps the full
- * package name, unlike the 15-byte comm field. */
-static int manager_pid(void)
-{
-    DIR *d;
-    struct dirent *e;
-    int found = -1;
-
-    if (!g_manager_pkg[0])
-        return -1;
-    d = opendir("/proc");
-    if (!d)
-        return -1;
-    while ((e = readdir(d)) != NULL) {
-        char path[64], buf[256];
-        ssize_t n;
-        int fd;
-
-        if (e->d_name[0] < '0' || e->d_name[0] > '9')
-            continue;
-        snprintf(path, sizeof(path), "/proc/%s/cmdline", e->d_name);
-        fd = open(path, O_RDONLY | O_CLOEXEC);
-        if (fd < 0)
-            continue;
-        n = read(fd, buf, sizeof(buf) - 1);
-        close(fd);
-        if (n <= 0)
-            continue;
-        buf[n] = 0;
-        if (strcmp(buf, g_manager_pkg) == 0) {
-            found = atoi(e->d_name);
-            break;
-        }
-    }
-    closedir(d);
-    return found;
-}
-
 static int su_root_ready(void)
 {
     char out[128], *e;
@@ -986,40 +916,6 @@ static int su_root_ready(void)
         return 0;
     v = strtol(out, &e, 10);
     return e != out && v == 0;
-}
-
-static void wait_late_load_complete(int before)
-{
-    long start = now_ms();
-    long dl = start + LATE_LOAD_WAIT_MS;
-    long next_log = start + 5000L;
-    int now = -1;
-
-    printf("[ksu] waiting for late-load completion (manager pid=%d)\n", before);
-    elog("late-load wait start manager_pid=%d budget_ms=%ld", before,
-         LATE_LOAD_WAIT_MS);
-    /* Do not run su here: while late-load restarts the manager, a su probe
-     * can block for its full timeout and make the app miss the receipt. */
-    while (now_ms() < dl) {
-        now = manager_pid();
-        if (now > 0 && (before <= 0 || now != before)) {
-            printf("[ksu] late-load restart observed: manager pid %d -> %d\n",
-                   before, now);
-            elog("late-load restart observed: manager pid %d -> %d", before,
-                 now);
-            return;
-        }
-        if (now_ms() >= next_log) {
-            elog("late-load wait: manager pid=%d elapsed_ms=%ld", now,
-                 now_ms() - start);
-            next_log += 5000L;
-        }
-        usleep(250000);
-    }
-    printf("[ksu] late-load completion not observed (manager pid=%d); continuing anyway\n",
-           now);
-    elog("late-load not observed within %ld ms (manager pid=%d); continuing",
-         LATE_LOAD_WAIT_MS, now);
 }
 
 /* stage_install() runs once in the root child and again in the parent.  Without
@@ -1191,9 +1087,8 @@ static int stage_install(void)
      * path. That path installs ksud assets, applies stage scripts, and
      * reapplies the saved feature config. Back up the user's config once and
      * keep shell su usable for this app-launched session. */
-    /* shell_su_adb_only is a OneSU Manager feature key; other managers' ksud
-     * rejects it. Apply it best-effort and keep going (only OneSU Manager
-     * kernels have that gate; su already works via allow_shell=1). */
+    /* shell_su_adb_only is best-effort across managers; su already works
+     * via allow_shell=1. */
     rc = stage_cmd("if [ ! -f /data/adb/ksu/.feature_config.1root.bak ] && "
                    "[ -f /data/adb/ksu/.feature_config ]; then "
                    "cp -f /data/adb/ksu/.feature_config /data/adb/ksu/.feature_config.1root.bak; fi; "
@@ -1203,8 +1098,6 @@ static int stage_install(void)
     printf("[ksu] temporary feature policy rc=%d (shell_su_adb_only best-effort)\n", rc);
     int late_ok = 0;
     if (g_manager_pkg[0]) {
-        int before = manager_pid();
-
         /* Run late-load from the staged source path, not /data/adb/ksud:
          * KernelSU-Next's late_load calls utils::install(None), which removes
          * /data/adb/ksud and then copies current_exe().  Invoked as
@@ -1216,11 +1109,9 @@ static int stage_install(void)
                  g_ksud, g_manager_pkg);
         rc = stage_cmd(cmd, out, sizeof(out), 45000);
         printf("[ksu] ksud late-load rc=%d: %s\n", rc, out);
-        elog("ksud late-load rc=%d before_pid=%d", rc, before);
+        elog("ksud late-load rc=%d", rc);
         late_ok = rc == 0;
-        if (late_ok)
-            wait_late_load_complete(before);
-        else
+        if (!late_ok)
             elog("late-load failed rc=%d; using fallback stages", rc);
     }
 
@@ -1634,9 +1525,9 @@ int ksu_finish(void)
 
     elog_reset();
     elog("ksu_finish start uid=%d euid=%d", (int)getuid(), (int)geteuid());
-    while (now_ms() < dl && !module_live())
+    while (now_ms() < dl && !ksu_module_live())
         usleep(100000);
-    if (!module_live()) {
+    if (!ksu_module_live()) {
         printf("[-] kernelsu module not live\n");
         elog("module not live after 20s");
         return -1;
@@ -1755,7 +1646,7 @@ int s26u_live(void)
 
     elog_reset();
     elog("s26u_live start uid=%d euid=%d", (int)getuid(), (int)geteuid());
-    if (!module_live()) {
+    if (!ksu_module_live()) {
         printf("[-] live check: kernelsu module not live\n");
         return 1;
     }

@@ -116,10 +116,6 @@ All existing assets have stable IDs in one table. `kind` limits the asset use.
       "kind": "payload",
       "path": "cve-2026-98260-app.so"
     },
-    "ksud_onesu_s9380zhsfdzl1": {
-      "kind": "ksud",
-      "path": "ksud-onesu-pa3q-S9380ZHSFDZL1-kdp"
-    },
     "ksud_ksu332_s9380zhsfdzl1": {
       "kind": "ksud",
       "path": "ksud-ksu332-pa3q-S9380ZHSFDZL1-kdp"
@@ -136,11 +132,6 @@ All existing assets have stable IDs in one table. `kind` limits the asset use.
       "kind": "ko_syms",
       "path": "99491-profiles/S9380ZHSFDZL1.ko-syms.txt"
     },
-    "module_99491_onesu_s9380zhsfdzl1": {
-      "kind": "module",
-      "path": "99491_module_onesu.ko",
-      "sha256": "2f8d304b0e580f7a39583d79563fa0ee75b09c34f501b4457c542b5b979ae512"
-    },
     "module_99491_ksu332_s9380zhsfdzl1": {
       "kind": "module",
       "path": "99491_module_ksu332.ko",
@@ -149,7 +140,7 @@ All existing assets have stable IDs in one table. `kind` limits the asset use.
     "module_99491_ksun_s9380zhsfdzl1": {
       "kind": "module",
       "path": "99491_module_ksun.ko",
-      "sha256": "4cf4b4fbe6914194fb126c4df769d9f6fbacd864909f44f6f358933a57d2e166"
+      "sha256": "197b00d72d6806b3f306ad8f20a0a39ef9029cb48475658858691761057216d3"
     }
   }
 }
@@ -198,7 +189,6 @@ This file holds kernel data only and no exploit data.
   "payload": "payload_98260_s9380zhsfdzl1",
   "payload_offsets_sha256": "bfb599175a340527a5b8e12e18d98c74c2daa035744912cf8cf58335cd1eb46b",
   "ksud": {
-    "onesu": "ksud_onesu_s9380zhsfdzl1",
     "ksu332": "ksud_ksu332_s9380zhsfdzl1",
     "ksun": "ksud_ksun_s9380zhsfdzl1"
   },
@@ -242,7 +232,6 @@ This file holds kernel data only and no exploit data.
   "profile_asset": "profile_99491_s9380zhsfdzl1",
   "ko_syms_asset": "kosyms_99491_s9380zhsfdzl1",
   "modules": {
-    "onesu": "module_99491_onesu_s9380zhsfdzl1",
     "ksu332": "module_99491_ksu332_s9380zhsfdzl1",
     "ksun": "module_99491_ksun_s9380zhsfdzl1"
   }
@@ -505,7 +494,7 @@ After migration, all of these conditions must hold:
   98260 profiles has exactly the same release, struct fields, and offset values
   as the current file.
 - Asset lists in `.env` and `profile_modules.h` match the current
-  `S9380ZHSFDZL1` payload, `ksud`, 99491 profile, `ko-syms`, and five modules.
+  `S9380ZHSFDZL1` payload, `ksud`, 99491 profile, `ko-syms`, and three modules.
   `gen_profiles.py --check` passes.
 - All paths resolved from `assets.json` are the current `app/assets/` file
   names, with no changes or duplicates. Existing asset locations and content
@@ -513,8 +502,8 @@ After migration, all of these conditions must hold:
 - All current 112 checks in `check_consistency.py` pass, extended for the new
   profiles, including menus, flavors, scripts, `ko-syms`, whitelist, APK
   contents, and README hashes.
-- The five module SHA-256 values are unchanged and are all in the whitelist.
-  `s26u_99491` still contains these five hash strings.
+- The three module SHA-256 values are unchanged and are all in the whitelist.
+  `s26u_99491` still contains these three hash strings.
 - The current `S9380ZHSFDZL1` 98260 and 99491 profiles both have
   `verified=true`.
 - An APK built with the same S9380 profiles keeps the same asset names and

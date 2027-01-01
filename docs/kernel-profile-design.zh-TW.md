@@ -105,10 +105,6 @@ app/assets/profiles/
       "kind": "payload",
       "path": "cve-2026-98260-app.so"
     },
-    "ksud_onesu_s9380zhsfdzl1": {
-      "kind": "ksud",
-      "path": "ksud-onesu-pa3q-S9380ZHSFDZL1-kdp"
-    },
     "ksud_ksu332_s9380zhsfdzl1": {
       "kind": "ksud",
       "path": "ksud-ksu332-pa3q-S9380ZHSFDZL1-kdp"
@@ -125,11 +121,6 @@ app/assets/profiles/
       "kind": "ko_syms",
       "path": "99491-profiles/S9380ZHSFDZL1.ko-syms.txt"
     },
-    "module_99491_onesu_s9380zhsfdzl1": {
-      "kind": "module",
-      "path": "99491_module_onesu.ko",
-      "sha256": "2f8d304b0e580f7a39583d79563fa0ee75b09c34f501b4457c542b5b979ae512"
-    },
     "module_99491_ksu332_s9380zhsfdzl1": {
       "kind": "module",
       "path": "99491_module_ksu332.ko",
@@ -138,7 +129,7 @@ app/assets/profiles/
     "module_99491_ksun_s9380zhsfdzl1": {
       "kind": "module",
       "path": "99491_module_ksun.ko",
-      "sha256": "4cf4b4fbe6914194fb126c4df769d9f6fbacd864909f44f6f358933a57d2e166"
+      "sha256": "197b00d72d6806b3f306ad8f20a0a39ef9029cb48475658858691761057216d3"
     }
   }
 }
@@ -184,7 +175,6 @@ app/assets/profiles/
   "payload": "payload_98260_s9380zhsfdzl1",
   "payload_offsets_sha256": "bfb599175a340527a5b8e12e18d98c74c2daa035744912cf8cf58335cd1eb46b",
   "ksud": {
-    "onesu": "ksud_onesu_s9380zhsfdzl1",
     "ksu332": "ksud_ksu332_s9380zhsfdzl1",
     "ksun": "ksud_ksun_s9380zhsfdzl1"
   },
@@ -228,7 +218,6 @@ app/assets/profiles/
   "profile_asset": "profile_99491_s9380zhsfdzl1",
   "ko_syms_asset": "kosyms_99491_s9380zhsfdzl1",
   "modules": {
-    "onesu": "module_99491_onesu_s9380zhsfdzl1",
     "ksu332": "module_99491_ksu332_s9380zhsfdzl1",
     "ksun": "module_99491_ksun_s9380zhsfdzl1"
   }
@@ -453,13 +442,13 @@ App 與 `gen_profiles.py` 要共用同一份規則。若其中一方新增欄位
 - 用目前的 `S9380ZHSFDZL1` core 與 98260 設定檔產生的 `src/kernel_profile.h`
   和現有檔案的 release、結構欄位、偏移數值完全相同。
 - `.env` 與 `profile_modules.h` 產生的資產清單，和目前
-  `S9380ZHSFDZL1` 的 payload、`ksud`、99491 profile、`ko-syms`、五個模組
+  `S9380ZHSFDZL1` 的 payload、`ksud`、99491 profile、`ko-syms`、三個模組
   完全一致；`gen_profiles.py --check` 通過。
 - `assets.json` 解析出的所有路徑就是目前 `app/assets/` 的檔名，沒有改變或
   重複；既有資產檔案位置與內容都不變。
 - `check_consistency.py` 原本 112 項檢查全部通過並配合新設定檔擴充，包含
   選單、flavor、腳本、`ko-syms`、白名單、APK 內容與 README hash。
-- 目前五個模組的 SHA-256 不變，且都在白名單內；`s26u_99491` 內仍含這五個
+- 目前三個模組的 SHA-256 不變，且都在白名單內；`s26u_99491` 內仍含這三個
   hash 字串。
 - 目前 `S9380ZHSFDZL1` 的 98260 和 99491 `verified` 都是 `true`。
 - 用同一個 S9380 設定檔建置 APK，資產檔名與內容和舊版相同；APK 版本改為

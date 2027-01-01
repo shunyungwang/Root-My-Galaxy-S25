@@ -6,8 +6,8 @@ One-tap root APK for the Samsung Galaxy S25 running the kernel built from the
 target `boot.img`. It supports two exploits: CVE-2026-98260 (Linux kernel
 POSIX CPU timer use-after-free) through the Root My Galaxy SamTimer payload
 and the paired `ksud` assets, and CVE-2026-99491 (Wacom HID use-after-free)
-through a matching android15-6.6 module (OneSU Manager, KernelSU v3.3.2 or
-KernelSU-Next). After root, it opens the selected SU manager.
+through a matching android15-6.6 module (KernelSU v3.3.2 or KernelSU-Next).
+After root, it opens the selected SU manager.
 
 ## Supported kernel
 
@@ -35,16 +35,16 @@ Kernel offsets derived from `boot.img`:
 
 ## APK
 
-Signed APK: `RootMyGalaxy-S25-v2.1.3.apk`, attached to
+Signed APK: `RootMyGalaxy-S25-v2.2.0.apk`, attached to
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases).
 Release APKs are not committed to git.
 
-SHA-256: `8c1dc8baa8a67650d39b7a2f8af97a9a091e10c6d59b823bfcfe909a0c6f102e`
+SHA-256: `e5bcf7fdc18a6a4438312b47b568ef4bed6bc2e3b039e10786135720cdd84949`
 
 Release notes and device-test status: [`CHANGELOG.md`](CHANGELOG.md).
 
 - Package: `com.shunyung.rootmygalaxy.s25`
-- App name: `Root My Galaxy` (version 2.1.3)
+- App name: `Root My Galaxy` (version 2.2.0)
 - Interface language: English by default; Traditional Chinese toggle in the
   top-right corner
 - UI: dark interface with status card, separate root status and Shizuku
@@ -60,72 +60,43 @@ The app includes an exploit selector (CVE-2026-98260 / CVE-2026-99491) and a
 manager selector that changes with the chosen exploit:
 
 - CVE-2026-98260: auto-detect or choose a paired manager:
-  - OneSU Manager v1.0 (`one.su.kernelsu`, `.pr`; versionName `32778-6` or
-    versionCode 32778)
   - KernelSU v3.3.2 (`me.weishu.kernelsu`, `.pr`)
-  - KernelSU Next v3.4.2 (`com.rifsxd.ksunext`, `.pr`)
+  - KernelSU Next v3.5.0 (`com.rifsxd.ksunext`, `.pr`)
 - CVE-2026-99491: auto-detect or choose any of the supported managers:
-  - OneSU Manager v1.0 (`one.su.kernelsu`, `.pr`; versionName `32778-6` or
-    versionCode 32778)
   - KernelSU v3.3.2 (`me.weishu.kernelsu`, `.pr`)
-  - KernelSU Next v3.4.2 (`com.rifsxd.ksunext`, `.pr`)
+  - KernelSU Next v3.5.0 (`com.rifsxd.ksunext`, `.pr`)
 
 Other managers and other versions are rejected before the exploit starts.
 
 Root flow: the 98260 exploit stage uses the Root My Galaxy SamTimer payload
 for `pa3q-S9380ZHSFDZL1` (`cve-2026-98260-app.so`): timer UAF -> pipe
 read/write -> fake work -> `call_usermodehelper` -> `uhexec` -> paired KSud
-late-load. Only the Root My Galaxy paired `ksud` assets are used; the
-OneSU Manager asset (`ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`) embeds the S9380
-module built from OneSU-Manager v1.0. In this build the OneSU module
-is built with the official OneSU Manager v1.0 certificate (`0x358`, SHA-256
-`bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`) so
-`track_throne()` can crown `one.su.kernelsu`; the upstream OneSU Kbuild
-default certificate values did not match the released APK. Both OneSU
-modules are also built with OneSU version 32778 (30000 + commit count
-2778), so the manager's `Working` card shows `32778-6` instead of the `16-6`
-fallback. The 98260 and 99491 manager menus use the same order: OneSU
-Manager, KernelSU v3.3.2, KernelSU Next.
-
-The OneSU module also avoids live kernel text patching on Samsung RKP devices:
-it bypasses `task_defex_enforce` with a kprobe instead of a branch patch,
-synchronizes the DEFEX credential tuple after every root credential change,
-and makes `ksu_patch_text()` refuse live kernel/rodata writes under RKP (the
-KernelSU v3.3.2 `CONFIG_KSU_SAMSUNG_NO_PATCH_TEXT` behavior). The syscall
-dispatcher is therefore not installed and kprobe sucompat plus a `setresuid`
-kretprobe are used instead. `feature/selinux_hide.c` is the KernelSU v3.3.2
-file unchanged: the refused slot patches fall back to kprobes on
-`sel_open_handle_status`, the `write_op` context/access handlers,
-`selinux_setprocattr` and `selinux_inode_setxattr` with a per-task recursion
-guard. This targets the crash or reboot a few seconds after OneSU root
-succeeds. These OneSU changes are not device-tested.
+late-load. Only the Root My Galaxy paired `ksud` assets are used:
+`ksud-ksu332-pa3q-S9380ZHSFDZL1-kdp` for KernelSU v3.3.2 and
+`ksud-ksun-pa3q-S9380ZHSFDZL1-kdp` for KernelSU-Next v3.5.0. Both manager
+menus use the same order: KernelSU v3.3.2, KernelSU Next.
 
 For CVE-2026-99491 the app deploys `s26u_99491`, the S9380 profile and symbol
-table (`99491-profiles/S9380ZHSFDZL1.*`), the OneSU Manager module
-`99491_module_onesu.ko`, and the Root My Galaxy S9380 kdp android15-6.6
-modules for KernelSU v3.3.2 and KernelSU-Next v3.4.2
+table (`99491-profiles/S9380ZHSFDZL1.*`), and the Root My Galaxy S9380 kdp
+android15-6.6 modules for KernelSU v3.3.2 and KernelSU-Next v3.5.0
 (`99491_module_ksu332.ko`, `99491_module_ksun.ko`). The Wacom HID UAF
 exploit patches the module selected for the installed manager with
 `allow_shell=1`, grants root, runs the manager's `libksud.so` `late-load`
-userspace stage, and restores enforcing SELinux. The KernelSU v3.3.2 Samsung
-module also routes `selinux_inode_setxattr` through a kprobe when
-`ksu_lsm_hook()` is refused, so the "hide SELinux modifications" feature no
-longer fails with `-38`. The ko-syms table is the
-union of the three modules' undefined symbols plus `init_cred`; the loader
+userspace stage, and restores enforcing SELinux. The KernelSU v3.3.2 and
+KernelSU-Next v3.5.0 Samsung modules route `selinux_inode_setxattr` through a
+kprobe when `ksu_lsm_hook()` is refused, so the "hide SELinux modifications"
+feature no longer fails with `-38`. The ko-syms table is the
+union of the two modules' undefined symbols plus `init_cred`; the loader
 also keeps a fallback `init_cred` rewrite for `do_track_throne` on modules
 without `ksu_manager_appid`. Before the exploit, `run_99491.sh` checks
-`/proc/modules`; if `kernelsu` is already live, `s26u_99491 --live` verifies
+`/proc/modules`; if `kernelsu` is already in the `Live` state, `s26u_99491 --live` verifies
 `ksu_manager_appid` (and updates it on KernelSU Next where possible), then
 reports `FAIL=reboot_required` if the live module is incompatible instead of
 reporting a false success. A same-boot switch between different manager
-flavors still requires a reboot. After a successful OneSU `late-load`,
-`s26u_99491` no longer runs `ksud post-fs-data`, `services`, `boot-completed`,
-module mounts, or module `service.sh` scripts, because OneSU already runs
-those stages and the duplicate runs could freeze the device. After the OneSU
-module becomes visible, the 98260 `run.sh` waits for OneSU `late-load` to
-restart the manager and for the new pid to settle before it writes
-`result=done` to `result.env` and lets the app open the manager, so manager
-startup does not overlap the final late-load restart. The 98260 SamTimer
+flavors still requires a reboot. After a successful `late-load`,
+`s26u_99491` does not run `ksud post-fs-data`, `services`, `boot-completed`,
+module mounts, or module `service.sh` scripts, because `late-load` already
+runs those stages and duplicate runs could freeze the device. The 98260 SamTimer
 payload now retries marker page reclamation up to three times on the same
 candidate after a burst miss. If the payload fails and parks a zombie before
 loading the module (for example `marker pfn verify failed`), `run.sh` now
@@ -133,23 +104,22 @@ writes `result=parked` to `result.env` and prints `FAIL=parked_zombie`
 immediately instead of waiting 600s, and requires a reboot before another
 attempt. The launcher parent detaches into its own session. `kernelsu` is checked in
 `/proc/modules` by the shell-context launcher and `run.sh`, not by the app
-process. After this run's UMH late-load `outer_rc=` marker exists and
-`kernelsu` is live, the launcher first tries to write `root.receipt` into the
+process. The launcher and `run.sh` accept only the `Live` state in `/proc/modules`
+(not `Loading`), wait for it, and `run.sh` then confirms root with the `su`
+probe. Once `kernelsu` is `Live` (without waiting for a UMH `outer_rc=`
+marker), the launcher first tries to write `root.receipt` into the
 app's external files dir (the shell context can write it without `su`). If
 that fails, every 500 ms it retries after taking root through GRANT_ROOT (with
 the cgroup escape attempt): direct write to the private receipt as root, then
 a bounded `su` fallback (dropped back to the original shell uid) until success
 or a 60 s timeout after the payload child exits. The launcher stays alive
 until the payload child exits so `run.sh` cannot report a failure before the
-proof appears. The 99491 binary writes its receipt after its late-load
-completion check and ignores SIGHUP/SIGPIPE so it survives Shizuku stopping;
-it waits up to 45s for the manager restart by matching the package in
-`/proc/*/cmdline` without running `su`, and logs progress to the app-private
-`root.endgame.log` (shown in diagnostics). Its receipt is written only after
-the full verification and cleanup finish. For 98260 with OneSU, the launcher
-skips the receipt and `run.sh` writes it only after `wait_onesu_late_load` and
-`su` verification succeed; the app waits up to 75s for OneSU and 90s for
-KSUN. The app polls both receipt locations every 250ms and completes
+proof appears. The 99491 binary writes its receipt after its late-load step
+completes and ignores SIGHUP/SIGPIPE so it survives Shizuku stopping, and logs
+progress to the app-private `root.endgame.log` (shown in diagnostics). Its
+receipt is written only after the full verification and cleanup finish. The
+app waits up to 90s for the recovery receipt and polls both receipt locations
+every 250ms and completes
 immediately when either appears, with no fixed 15s settle window. If Shizuku
 stops during late-load and no receipt is available, the run is recorded as
 unverified instead of error; a failed `run.sh` result followed by a successful
@@ -158,19 +128,21 @@ unverified or failed 98260 result to done once root is confirmed. When Shizuku i
 message instead of a failure line. An earlier build was device-tested
 with KernelSU v3.3.2 on both exploits (CVE-2026-98260 and CVE-2026-99491).
 On 2026-12-25, first-run success on SM-S9380 was observed with KernelSU Next
-v3.4.2 for CVE-2026-98260 (this APK) and CVE-2026-99491 (an earlier build of
-the same changes). The OneSU Manager support, the fixes above (including the
-KernelSU v3.3.2 `selinux_inode_setxattr` kprobe fallback), the removal of
-KernelSU v3.3.1 and BakaSU / ReSukiSU support, the rebuilt 99491 binary after
+v3.4.2 for CVE-2026-98260 and CVE-2026-99491 (using earlier builds of the same
+changes). The KernelSU Next v3.5.0 module and `ksud` in this build are new and
+have not been tested on a real device yet. OneSU Manager support was removed
+in this build. The fixes above (including the KernelSU v3.3.2
+`selinux_inode_setxattr` kprobe fallback), the removal of KernelSU v3.3.1,
+BakaSU / ReSukiSU and OneSU Manager support, the rebuilt 99491 binary after
 its source cleanup, and the other 99491 manager pairs have not been tested on
 a real device yet.
 
 ## Usage
 
 1. Install and start Shizuku (ADB or wireless debugging authorization).
-2. Install a supported SU manager APK (OneSU Manager v1.0, KernelSU v3.3.2,
-   or KernelSU-Next v3.4.2).
-3. Install `RootMyGalaxy-S25-v2.1.3.apk`.
+2. Install a supported SU manager APK (KernelSU v3.3.2 or
+   KernelSU-Next v3.5.0).
+3. Install `RootMyGalaxy-S25-v2.2.0.apk`.
 4. Open Root My Galaxy, choose the exploit (98260 or 99491) and the manager,
    and tap "One-Tap Root".
 5. After granting Shizuku permission, the flow deploys assets, elevates
@@ -220,7 +192,7 @@ and runs the full consistency checks. `bash build_apk.sh` alone checks that
 the version files are in sync and builds the APK.
 
 Output: `dist/RootMyGalaxy-S25-v<versionName>.apk` (currently
-`dist/RootMyGalaxy-S25-v2.1.3.apk`)
+`dist/RootMyGalaxy-S25-v2.2.0.apk`)
 
 `build_apk.sh` rebuilds the 99491 binary with `scripts/rebuild_s26u.sh` and
 replaces `app/assets/s26u_99491` only when the rebuilt file differs.
@@ -272,14 +244,12 @@ a local signing key at `.build/shunyung.keystore` if one does not exist.
 
 This project is licensed under the MIT License; see [`LICENSE`](LICENSE).
 Third-party notices, the Apache-2.0 license text for the Root My Galaxy
-assets, the MIT license text for 1Root-S26-derived code, the GPL-2.0 license
-text for woshigenm's CVE-2026-99491 work, and the GPL-3.0 license text for
-OneSU-Manager are in
+assets, the MIT license text for 1Root-S26-derived code, and the GPL-2.0 license
+text for woshigenm's CVE-2026-99491 work are in
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md),
 [`licenses/Root-My-Galaxy-Payloads-Apache-2.0.txt`](licenses/Root-My-Galaxy-Payloads-Apache-2.0.txt),
-[`licenses/1Root-S26-MIT.txt`](licenses/1Root-S26-MIT.txt),
-[`licenses/CVE-2026-99491-GPL-2.0.txt`](licenses/CVE-2026-99491-GPL-2.0.txt), and
-[`licenses/OneSU-Manager-GPL-3.0.txt`](licenses/OneSU-Manager-GPL-3.0.txt).
+[`licenses/1Root-S26-MIT.txt`](licenses/1Root-S26-MIT.txt), and
+[`licenses/CVE-2026-99491-GPL-2.0.txt`](licenses/CVE-2026-99491-GPL-2.0.txt).
 
 ## Credits
 
@@ -294,9 +264,6 @@ OneSU-Manager are in
 - [jonrazta89/1Root-S26](https://github.com/jonrazta89/1Root-S26) —
   CVE-2026-99491 exploit/endgame flow (`s26u_99491`), `ko_patch` module
   patching, 99491 profiles, and manager-gated late-load integration (MIT).
-- [jonrazta89/OneSU-Manager](https://github.com/jonrazta89/OneSU-Manager) —
-  OneSU Manager app and the derived S9380 android15-6.6 module and paired
-  ksud (GPL-3.0).
 - [Shizuku](https://github.com/RikkaApps/Shizuku) by RikkaApps — shell
   execution API.
 - [KernelSU](https://github.com/tiann/KernelSU) and

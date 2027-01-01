@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # SPDX-License-Identifier: MIT
 # Shared shell helpers for run.sh and run_99491.sh: key=value result file,
-# log redaction, OneSU late-load wait and bounded process-exit wait.
+# log redaction, Live-state wait and bounded process-exit wait.
 
 RESULT_FILE=""
 
@@ -19,17 +19,19 @@ result_write() {
     } > "$RESULT_FILE" 2>/dev/null || true
 }
 
-# first_pid_of NAME: print the first numeric pid of NAME, or 0.
-first_pid_of() {
-    _fpo_name=$1
-    _fpo_pid=0
-    for _fpo_candidate in $(pidof "$_fpo_name" 2>/dev/null); do
-        case "$_fpo_candidate" in
-            ''|*[!0-9]*) ;;
-            *) _fpo_pid=$_fpo_candidate; break ;;
-        esac
+# ksu_module_live: true only when /proc/modules lists kernelsu in Live state.
+ksu_module_live() {
+    grep -Eq '^kernelsu [^ ]+ [^ ]+ [^ ]+ Live( |$)' /proc/modules 2>/dev/null
+}
+
+# wait_ksu_live SECONDS: wait up to SECONDS for kernelsu to reach Live.
+wait_ksu_live() {
+    _wkl_left=${1:-5}
+    while ! ksu_module_live; do
+        [ "$_wkl_left" -gt 0 ] || return 1
+        _wkl_left=$((_wkl_left - 1))
+        sleep 1
     done
-    printf '%s\n' "$_fpo_pid"
 }
 
 # wait_pid_exit PID TRIES: wait up to TRIES seconds for PID to exit.
@@ -53,43 +55,6 @@ su_id_probe() {
     else
         su -c id </dev/null 2>&1
     fi
-}
-
-# wait_onesu_late_load MANAGER [PID_BEFORE]: wait for the OneSU late-load
-# manager restart and a stable pid.  Returns 1 (and stops the manager) when
-# the restart is not observed within 60 seconds.
-wait_onesu_late_load() {
-    _wol_mgr=$1
-    _wol_before=${2:-0}
-    _wol_changed=0
-    _wol_last=0
-    _wol_stable=0
-    _wol_i=0
-    echo "[ksu] waiting for OneSU late-load to finish (manager pid=$_wol_before)"
-    while [ "$_wol_i" -lt 60 ]; do
-        _wol_now=$(first_pid_of "$_wol_mgr")
-        if [ "$_wol_changed" = 0 ] && [ "$_wol_now" -gt 0 ] && \
-           { [ "$_wol_before" -le 0 ] || [ "$_wol_now" != "$_wol_before" ]; }; then
-            _wol_changed=1
-            echo "[ksu] OneSU late-load restarted manager: pid $_wol_before -> $_wol_now"
-        fi
-        if [ "$_wol_changed" = 1 ] && [ "$_wol_now" -gt 0 ] && \
-           [ "$_wol_now" = "$_wol_last" ]; then
-            _wol_stable=$((_wol_stable + 1))
-        else
-            _wol_stable=0
-        fi
-        _wol_last=$_wol_now
-        if [ "$_wol_stable" -ge 2 ]; then
-            echo "[ksu] OneSU late-load complete: manager pid $_wol_now settled"
-            return 0
-        fi
-        _wol_i=$((_wol_i + 1))
-        sleep 1
-    done
-    echo "[ksu] OneSU late-load completion not observed; stopping manager before launch"
-    am force-stop "$_wol_mgr" >/dev/null 2>&1 || true
-    return 1
 }
 
 # redact_log: read stdin and mask personal/device identifiers with the same

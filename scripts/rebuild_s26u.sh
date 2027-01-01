@@ -36,7 +36,7 @@ STRIP="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin/llvm-strip.exe"
 BUILD="$ROOT/.build/s26u"
 mkdir -p "$BUILD"
 
-INCLUDES="-I $POC_DIR/src -I $(dirname "$KO_PATCH")"
+INCLUDES="-I $POC_DIR/src -I $(dirname "$KO_PATCH") -I $ROOT/app/native"
 echo "Building s26u_99491 ..."
 "$CC" -O2 -g0 -fPIE -pie -static -pthread -DKO_PATCH_NO_MAIN \
     $INCLUDES \

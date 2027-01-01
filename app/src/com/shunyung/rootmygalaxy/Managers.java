@@ -12,23 +12,22 @@ final class Managers {
     }
 
     static final String AUTO = "auto";
-    static final String[] FLAVORS = {"onesu", "ksu332", "ksun"};
-    static final String[] UI_FLAVORS = {"auto", "onesu", "ksu332", "ksun"};
-    static final String[] UI_NAMES = {"", "OneSU Manager v1.0", "KernelSU v3.3.2", "KernelSU Next v3.4.2"};
-    static final String[] UI_PKGS = {"auto", "one.su.kernelsu", "me.weishu.kernelsu", "com.rifsxd.ksunext"};
-    static final String[] UI_NOTE_EN = {"", "", "official", ""};
-    static final String[] UI_NOTE_ZH = {"", "", "官方版", ""};
-    static final String[] PKGS = {"one.su.kernelsu", "me.weishu.kernelsu", "com.rifsxd.ksunext"};
+    static final String[] FLAVORS = {"ksu332", "ksun"};
+    static final String[] UI_FLAVORS = {"auto", "ksu332", "ksun"};
+    static final String[] UI_NAMES = {"", "KernelSU v3.3.2", "KernelSU Next v3.5.0"};
+    static final String[] UI_PKGS = {"auto", "me.weishu.kernelsu", "com.rifsxd.ksunext"};
+    static final String[] UI_NOTE_EN = {"", "official", ""};
+    static final String[] UI_NOTE_ZH = {"", "官方版", ""};
+    static final String[] PKGS = {"me.weishu.kernelsu", "com.rifsxd.ksunext"};
     static final String[][] PACKAGES = {
-        {"one.su.kernelsu", "one.su.kernelsu.pr"},
         {"me.weishu.kernelsu", "me.weishu.kernelsu.pr"},
         {"com.rifsxd.ksunext", "com.rifsxd.ksunext.pr"},
     };
-    static final String[] ALIASES = {"one.su.kernelsu", "one.su.kernelsu.pr", "me.weishu.kernelsu", "me.weishu.kernelsu.pr", "com.rifsxd.ksunext", "com.rifsxd.ksunext.pr"};
-    static final String[] VERSION_NAMES = {"32778-6", "3.3.2", "3.4.2"};
-    static final long[] VERSION_CODES = {32778L, -1L, -1L};
-    static final String NAMES_ZH = "OneSU Manager v1.0、KernelSU v3.3.2、KernelSU Next v3.4.2";
-    static final String NAMES_EN = "OneSU Manager v1.0, KernelSU v3.3.2, KernelSU Next v3.4.2";
+    static final String[] ALIASES = {"me.weishu.kernelsu", "me.weishu.kernelsu.pr", "com.rifsxd.ksunext", "com.rifsxd.ksunext.pr"};
+    static final String[] VERSION_NAMES = {"3.3.2", "3.5.0"};
+    static final long[] VERSION_CODES = {-1L, -1L};
+    static final String NAMES_ZH = "KernelSU v3.3.2、KernelSU Next v3.5.0";
+    static final String NAMES_EN = "KernelSU v3.3.2, KernelSU Next v3.5.0";
 
     static String[] packagesOf(String flavor) {
         for (int i = 0; i < FLAVORS.length; i++)

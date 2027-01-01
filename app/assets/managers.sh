@@ -6,14 +6,13 @@
 # Shared SU manager helpers for run.sh and run_99491.sh.  Requires the
 # .env values loaded by profile_env.sh.
 
-MANAGER_ALIASES="one.su.kernelsu one.su.kernelsu.pr me.weishu.kernelsu me.weishu.kernelsu.pr com.rifsxd.ksunext com.rifsxd.ksunext.pr"
-MANAGERS_DESC="OneSU Manager v1.0, KernelSU v3.3.2, KernelSU Next v3.4.2"
+MANAGER_ALIASES="me.weishu.kernelsu me.weishu.kernelsu.pr com.rifsxd.ksunext com.rifsxd.ksunext.pr"
+MANAGERS_DESC="KernelSU v3.3.2, KernelSU Next v3.5.0"
 
 # manager_candidates REQUESTED: print the packages to scan, in order.
 manager_candidates() {
     case "$1" in
         ''|auto) echo "$MANAGER_ALIASES" ;;
-        one.su.kernelsu) echo "one.su.kernelsu one.su.kernelsu.pr" ;;
         me.weishu.kernelsu) echo "me.weishu.kernelsu me.weishu.kernelsu.pr" ;;
         com.rifsxd.ksunext) echo "com.rifsxd.ksunext com.rifsxd.ksunext.pr" ;;
         *) echo "$1" ;;
@@ -23,7 +22,6 @@ manager_candidates() {
 # manager_flavor_for_pkg PKG: print the flavor for an installed package.
 manager_flavor_for_pkg() {
     case "$1" in
-        one.su.kernelsu|one.su.kernelsu.pr) echo onesu ;;
         me.weishu.kernelsu|me.weishu.kernelsu.pr) echo ksu332 ;;
         com.rifsxd.ksunext|com.rifsxd.ksunext.pr) echo ksun ;;
         *) return 1 ;;
@@ -41,9 +39,8 @@ manager_read_version() {
 # manager_paired_version FLAVOR: print the accepted versionName.
 manager_paired_version() {
     case "$1" in
-        onesu) echo "32778-6" ;;
         ksu332) echo "3.3.2" ;;
-        ksun) echo "3.4.2" ;;
+        ksun) echo "3.5.0" ;;
         *) return 1 ;;
     esac
 }
@@ -52,7 +49,6 @@ manager_paired_version() {
 # fallback, or return 1 when the flavor accepts only versionName.
 manager_paired_version_code() {
     case "$1" in
-        onesu) echo "32778" ;;
         *) return 1 ;;
     esac
 }
@@ -69,7 +65,6 @@ manager_version_ok() {
 # manager_load_98260_ksud FLAVOR: set KSUD_ASSET and KSUD_SHA from the .env values.
 manager_load_98260_ksud() {
     case "$1" in
-        onesu) KSUD_ASSET="$KSUD_98260_ONESU"; KSUD_SHA="$KSUD_98260_ONESU_SHA256" ;;
         ksu332) KSUD_ASSET="$KSUD_98260_KSU332"; KSUD_SHA="$KSUD_98260_KSU332_SHA256" ;;
         ksun) KSUD_ASSET="$KSUD_98260_KSUN"; KSUD_SHA="$KSUD_98260_KSUN_SHA256" ;;
         *) return 1 ;;
@@ -80,7 +75,6 @@ manager_load_98260_ksud() {
 # manager_load_99491_module FLAVOR: set MODULE_REL from the .env value.
 manager_load_99491_module() {
     case "$1" in
-        onesu) MODULE_REL="$MODULE_99491_ONESU" ;;
         ksu332) MODULE_REL="$MODULE_99491_KSU332" ;;
         ksun) MODULE_REL="$MODULE_99491_KSUN" ;;
         *) return 1 ;;
@@ -93,7 +87,6 @@ manager_load_99491_module() {
 manager_check_99491_assets() {
     check_required_asset "$PROFILE_99491" "$PROFILE_99491_SHA256" "PROFILE_99491"
     check_required_asset "$SYMS_99491" "$SYMS_99491_SHA256" "SYMS_99491"
-    check_required_asset "$MODULE_99491_ONESU" "$MODULE_99491_ONESU_SHA256" "MODULE_99491_ONESU"
     check_required_asset "$MODULE_99491_KSU332" "$MODULE_99491_KSU332_SHA256" "MODULE_99491_KSU332"
     check_required_asset "$MODULE_99491_KSUN" "$MODULE_99491_KSUN_SHA256" "MODULE_99491_KSUN"
 }

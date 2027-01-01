@@ -28,24 +28,19 @@ Included assets:
   embedding the S9380 kdp module below;
   SHA-256 `60d91f521d673944f54933d150bd7a3e171cc3cd7fbc6206d96a1526eb78df42`)
 - `app/assets/ksud-ksun-pa3q-S9380ZHSFDZL1-kdp`
-  (source: `kernelsu/ksud-next-pa3q-S9380ZHSFDZL1-kdp`,
-  SHA-256 `63747cc23b541cabbcb5f66a4e26e2f3bb6bb5253323eaee1935c8f4a967abba`)
-- `app/assets/ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`
-  (built from OneSU-Manager v1.0 with the S9380 module embedded at
-  `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`;
-  SHA-256 `05a5a3002463974e70d01d645251e05f8125e1f8b73a4287b76cd1299571d1c6`)
+  (built from KernelSU-Next v3.5.0 with
+  `poc/99491/patches/KernelSU-Next-v3.5.0-samsung-kdp-rkp-defex.patch`,
+  embedding the S9380 module below;
+  SHA-256 `221b8d87ba2355461682d87225a6faafb790caae58faff27c0b62d9c9b2fab54`)
 - `app/assets/99491_module_ksu332.ko`
   (built from KernelSU v3.3.2 with `KernelSU-v3.3.2-samsung-kdp-rkp-defex.patch`
   for `6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k`;
   SHA-256 `52b5cc22799d50979bb4b0200badb3c68efed6e13d409e8980a0a9f9a2d7202a`)
 - `app/assets/99491_module_ksun.ko`
-  (source: `kernelsu/android15-6.6_kernelsu-next-pa3q-S9380ZHSFDZL1-kdp.ko`,
-  SHA-256 `4cf4b4fbe6914194fb126c4df769d9f6fbacd864909f44f6f358933a57d2e166`)
-- `app/assets/99491_module_onesu.ko`
-  (built from OneSU-Manager v1.0 with
-  `poc/99491/patches/onesu-samsung-rkp-safe.patch` and
-  `poc/99491/patches/onesu-manager-kbuild-include.patch`;
-  SHA-256 `0c3bc2ccc9ffec7d4655026027f6cebc245e1695d382ec0cb0179b39e245e400`)
+  (built from KernelSU-Next v3.5.0 with
+  `poc/99491/patches/KernelSU-Next-v3.5.0-samsung-kdp-rkp-defex.patch`
+  for `6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k`;
+  SHA-256 `197b00d72d6806b3f306ad8f20a0a39ef9029cb48475658858691761057216d3`)
 
 The KernelSU v3.3.2 module and paired `ksud` are built from
 [tiann/KernelSU](https://github.com/tiann/KernelSU) v3.3.2 (GPL-2.0) with the
@@ -54,29 +49,22 @@ the Root My Galaxy Payloads tree at
 `kernelsu/patches/KernelSU-v3.3.2-samsung-kdp-rkp-defex.patch`. KernelSU is
 licensed under GPL-2.0; its license applies to those derived binaries.
 
+The KernelSU-Next v3.5.0 module and paired `ksud` are built from
+[KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next) v3.5.0
+(GPL-2.0) with the Root My Galaxy S9380 Samsung KDP/RKP/DEFEX patch saved
+in this repository at
+`poc/99491/patches/KernelSU-Next-v3.5.0-samsung-kdp-rkp-defex.patch`
+(SHA-256
+`25448fb78924daf50f507dece19bc052052908682e5b46dcfea53e653f29687f`).
+The patch also includes the SELinux hide kprobe fallbacks (including
+`selinux_inode_setxattr` and `sel_sidtab_hash_stats_ops.read`) and backports
+KernelSU-Next PR #1819: `ksud late-load` passes its
+`--package-name` to the module through the `manager_pkg` parameter, so an
+unpinned module filters `/data/app` instead of scanning every APK.
+
 The exploit flow and app skeleton are based on
 [woshigenm/CVE-2026-98260](https://github.com/woshigenm/CVE-2026-98260) (MIT).
 See `LICENSE` for this project's MIT license.
-
-## jonrazta89/OneSU-Manager (OneSU Manager support)
-
-OneSU Manager v1.0 (`one.su.kernelsu`) and its paired S9380 android15-6.6
-module and `ksud` are derived from
-[jonrazta89/OneSU-Manager](https://github.com/jonrazta89/OneSU-Manager) at
-commit `342b69e` (tag `v1.0`), licensed under GPL-3.0. OneSU-Manager is based
-on [diabl0w/KernelSU](https://github.com/diabl0w/KernelSU) and
-[tiann/KernelSU](https://github.com/tiann/KernelSU). Used in this project:
-
-- `app/assets/99491_module_onesu.ko`: android15-6.6 module built for the
-  S9380 profile with `KSU_PACKAGE_NAME=one.su.kernelsu`,
-  `poc/99491/patches/onesu-samsung-rkp-safe.patch`, and
-  `poc/99491/patches/onesu-manager-kbuild-include.patch`.
-- `app/assets/ksud-onesu-pa3q-S9380ZHSFDZL1-kdp`: aarch64 `ksud` built from
-  the same source with the module above embedded at
-  `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`.
-
-The upstream GPL-3.0 license text is included at
-[`licenses/OneSU-Manager-GPL-3.0.txt`](licenses/OneSU-Manager-GPL-3.0.txt).
 
 ## 1Root-S26 (CVE-2026-99491 support)
 

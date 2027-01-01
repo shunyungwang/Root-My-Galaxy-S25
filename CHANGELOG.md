@@ -4,6 +4,74 @@ Release notes for Root My Galaxy (S25). The APK is attached to
 [GitHub Releases](https://github.com/shunyungwang/Root-My-Galaxy-S25/releases),
 not committed to git.
 
+## v2.2.0
+
+KernelSU Next v3.5.0 support, OneSU removal and "Hide SELinux modifications"
+fixes (app 2.2.0 / `versionCode` 7).
+
+- Removed OneSU Manager support: deleted its manager catalog entry, manifest
+  package queries, `ksud-onesu` and `99491_module_onesu.ko` assets, OneSU-only
+  build/check scripts and patches, GPL-3.0 license notice, launcher/run.sh
+  flavor branches, OneSU late-load wait (`wait_onesu_late_load`), manager-pid
+  wait and 75 s app timeout. The saved 98260/99491 manager menu position now
+  migrates from order 2 to order 3; menus offer `auto`, KernelSU v3.3.2 and
+  KernelSU Next only.
+- Rebuilt the KernelSU-Next Samsung-patched module (version `33808` for
+  v3.5.0) and the paired `ksud` for `S9380ZHSFDZL1`; the `assets.json`
+  hashes, generated manager metadata, 99491 ko-syms table (275 symbols) and
+  `s26u_99491` are updated.
+- Fixed "Hide SELinux modifications" returning error `-38` on KernelSU-Next
+  v3.5.0. Under Samsung RKP `ksu_lsm_hook()` refuses the
+  `selinux_inode_setxattr` slot patch, and the module returned `-ENOSYS`.
+  The v3.5.0 patch now uses the same kprobe fallback as the KernelSU v3.3.2
+  module: it probes `selinux_inode_setxattr` directly when the LSM slot
+  write is refused, probes the `sel_sidtab_hash_stats_ops.read` callback
+  when that slot write is refused, and removes the probes when the feature
+  is disabled. Enable failures now return the actual error code instead of
+  `-ENOSYS`, and the kernel log names the failing hook
+  (`context_write`, `access_write`, `sidtab_read`, `setprocattr`,
+  `setxattr`, or `setxattr_init`/`write_op`). A follow-up review fixed
+  kprobe reuse after disable (clear `KPROBE_FLAG_DISABLED` and `addr`),
+  keeps the original function pointers during unhook for in-flight
+  callbacks, propagates `sel_open_handle_status` failure from enable,
+  always removes the init-installed status probe on module exit, and
+  reuses the slot-route helper for the sidtab callback.
+- Backported KernelSU-Next PR #1819 to the v3.5.0 patch: `ksud
+  late-load --package-name` now passes `manager_pkg=` to the kernel, so the
+  unpinned module filters `/data/app` to the selected manager package instead
+  of scanning every APK during late-load. Module SHA-256 is
+  `197b00d72d6806b3f306ad8f20a0a39ef9029cb48475658858691761057216d3`,
+  `ksud` SHA-256 is
+  `221b8d87ba2355461682d87225a6faafb790caae58faff27c0b62d9c9b2fab54`, and
+  the patch SHA-256 is
+  `25448fb78924daf50f507dece19bc052052908682e5b46dcfea53e653f29687f`.
+- `managers.json` and the generated menus now accept KernelSU Next v3.5.0
+  (`com.rifsxd.ksunext`, `.pr`; versionName `3.5.0`).
+- `scripts/build_ksu.sh ksud` now also builds KernelSU-Next source trees
+  whose `Cargo.toml` is under `userspace/ksud` and supplies the NDK linker
+  and bindgen settings directly.
+- Saved the conflict-resolved KernelSU-Next v3.5.0 Samsung KDP/RKP/DEFEX
+  patch at
+  `poc/99491/patches/KernelSU-Next-v3.5.0-samsung-kdp-rkp-defex.patch`
+  and documented the module/`ksud` rebuild steps in
+  `docs/add-manager-version.md` and `docs/add-manager-version.zh-TW.md`.
+- `build_ksu.sh --register` now updates an existing module or `ksud` asset
+  in place; `gen_profiles.py --register-asset` does not reject the stale
+  SHA-256 of the asset being replaced.
+- The module build now passes the source tag to Kbuild (`KSU_GIT_TAG`), so
+  the KernelSU Next v3.5.0 module reports `v3.5.0` instead of `v0.0.0`.
+- The 98260 launcher, `run.sh`, `root_stage.sh` and the 99491 endgame
+  (`s26u_99491`) share one `/proc/modules` `Live` check (not `Loading`) and
+  wait for `Live`. `run.sh` uses `Live` as its only success condition and
+  then confirms root with the existing `su` probe. The launcher writes the
+  recovery receipt once `Live` appears and no longer waits for the UMH
+  `outer_rc=` marker, so the first One-Tap Root run does not report unverified
+  and need a second tap.
+- **Version bump**: app 2.1.3 to 2.2.0 (`versionCode` 6 to 7); release
+  artifact renamed to `RootMyGalaxy-S25-v2.2.0.apk`.
+- Not device-tested yet for KernelSU Next v3.5.0, the v2.2.0 changes, or
+the v2.2.0 APK.
+
 ## v2.1.3
 
 First-run reliability fix for CVE-2026-98260 when Shizuku stops during

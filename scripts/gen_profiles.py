@@ -209,7 +209,7 @@ def validate_hex_offset(value, where, field, allow_zero_int=False):
     return value
 
 
-def validate_assets(assets_dir):
+def validate_assets(assets_dir, skip_sha_asset=None):
     profiles_dir = assets_dir / "profiles"
     rel = "profiles/assets.json"
     data = load_json(profiles_dir / "assets.json", rel)
@@ -245,10 +245,11 @@ def validate_assets(assets_dir):
                 raise ProfileError("%s: kind=module requires sha256" % where)
         else:
             require_sha256(sha, where, "sha256")
-            actual = sha256_file(target)
-            if actual != sha:
-                raise ProfileError("%s: sha256 mismatch for %s (expected %s, "
-                                   "actual %s)" % (where, path, sha, actual))
+            if asset_id != skip_sha_asset:
+                actual = sha256_file(target)
+                if actual != sha:
+                    raise ProfileError("%s: sha256 mismatch for %s (expected %s, "
+                                       "actual %s)" % (where, path, sha, actual))
         parsed[asset_id] = {
             "kind": kind,
             "path": path,
@@ -1381,7 +1382,9 @@ def register_asset(root, assets_dir, poc_dir, asset_id, kind, rel_path, sha):
         if existing.get("kind") != kind:
             raise ProfileError("asset '%s' has kind '%s', cannot change to '%s'"
                                % (asset_id, existing.get("kind"), kind))
-    current = validate_assets(assets_dir)
+    # The rebuilt file already replaced the old asset, so skip the stale
+    # SHA-256 check only for the entry being registered.
+    current = validate_assets(assets_dir, skip_sha_asset=asset_id)
     for other_id, other in current.items():
         if other_id != asset_id and other["path"] == rel_path:
             raise ProfileError("path already registered to asset '%s': %s"

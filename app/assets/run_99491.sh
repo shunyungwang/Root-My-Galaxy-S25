@@ -163,7 +163,7 @@ if [ ! -x "$D/s26u_99491" ]; then
     exit 1
 fi
 
-if grep -q '^kernelsu ' /proc/modules 2>/dev/null; then
+if ksu_module_live; then
     log "[ksu] kernelsu module already live; verifying manager setup"
     "$D/s26u_99491" --live 2>&1
     rc=$?

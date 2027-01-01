@@ -5,13 +5,12 @@
 
 修改管理器前，也請先讀
 [`manager-integration-checklist.zh-TW.md`](manager-integration-checklist.zh-TW.md)。
-裡面記錄 v2.1.1 修正的 OneSU Manager v1.0 問題，以及避免同樣問題再次發生的
-檢查項目。
+裡面記錄避免管理器問題再次發生的檢查項目。
 
 目前支援：
 
-- 98260 漏洞：OneSU Manager v1.0、KernelSU v3.3.2、KernelSU-Next v3.4.2。
-- 99491 漏洞：與 98260 相同的管理器，包含 OneSU Manager v1.0。
+- 98260 漏洞：KernelSU v3.3.2、KernelSU-Next v3.5.0。
+- 99491 漏洞：與 98260 相同的管理器。
 
 資產路徑與 SHA-256 集中在 `app/assets/profiles/assets.json`；設定檔、程式與
 腳本只引用資產 ID，不可寫死資產檔名。設定檔位於 `app/assets/profiles/`：
@@ -35,9 +34,8 @@
 
 | flavor | 管理器 | 套件 | 版本判斷 |
 |---|---|---|---|
-| `onesu` | OneSU Manager v1.0 | `one.su.kernelsu`（含 `.pr`） | versionName `32778-6` 或 versionCode 32778 |
 | `ksu332` | KernelSU v3.3.2 | `me.weishu.kernelsu`（含 `.pr`） | versionName `3.3.2` |
-| `ksun` | KernelSU-Next v3.4.2 | `com.rifsxd.ksunext`（含 `.pr`） | versionName `3.4.2` |
+| `ksun` | KernelSU-Next v3.5.0 | `com.rifsxd.ksunext`（含 `.pr`） | versionName `3.5.0` |
 
 ## 二、加入同一個管理器的新版本
 
@@ -54,15 +52,85 @@
 ### 1. 準備原始碼與 Samsung patch
 
 1. 取得新版本的 KernelSU 原始碼（tag 或 commit 要固定）。
-2. 把上一個版本的 patch 套到新原始碼，解衝突。
-   patch 在 `Root-My-Galaxy-Payloads-main/kernelsu/patches/`。
-3. 把結果存成
-   `kernelsu/patches/KernelSU-vX.Y.Z-samsung-kdp-rkp-defex.patch`。
+2. 把上一個版本的 patch 套到新原始碼，解衝突。patch 在
+   `Root-My-Galaxy-Payloads-main/kernelsu/patches/`（較舊版本）或本 repo 的
+   `poc/99491/patches/`。
+3. 把結果存在本 repo 的 `poc/99491/patches/`
+   （`KernelSU-vX.Y.Z-samsung-kdp-rkp-defex.patch` 或
+   `KernelSU-Next-vX.Y.Z-samsung-kdp-rkp-defex.patch`），不要修改
+   `Root-My-Galaxy-Payloads-main/`。
 4. 在乾淨的新版本原始碼上執行 `git apply --check` 確認可套用。
 5. 確認 Samsung KDP、RKP、DEFEX 相關修正都還在，尤其
    `kernel/Kbuild`、`kernel/core/init.c`、`kernel/hook/tp_marker.c`、
    `kernel/hook/arm64/patch_memory.c`、`kernel/feature/selinux_hide.c`、
    `userspace/ksud/src/late_load.rs`。
+
+#### KernelSU-Next v3.5.0
+
+KernelSU-Next v3.5.0（tag `v3.5.0`、commit `11c5ff88`）解衝突後的 patch
+保存在本 repo：
+`poc/99491/patches/KernelSU-Next-v3.5.0-samsung-kdp-rkp-defex.patch`
+（SHA-256
+`25448fb78924daf50f507dece19bc052052908682e5b46dcfea53e653f29687f`）。
+它修改 19 個檔案，包含 Samsung KDP/RKP/DEFEX 支援、SELinux hide 與
+syscall hook 的 kprobe 備援（含「隱藏 SELinux 修改」用的
+`selinux_inode_setxattr` 與 `sel_sidtab_hash_stats_ops.read`）、DEFEX 憑證同步、`ksud` 的
+`finish_install`／`utils.rs` 修改，以及 `kernel/Kbuild` 的 `ccflags-y`
+與 `KSU_RUNNER_CFLAGS` 都加上 `-I$(KSU_KERNEL_DIR)/..`（v3.5.0 新增的
+`preinit/runner` 需要此路徑，否則會出現
+`'uapi/supercall.h' file not found`）。patch 另外 backport KernelSU-Next
+PR #1819：`ksud late-load --package-name` 會把 `manager_pkg=` 傳給核心，
+unpinned 模組只會篩選該套件的 `/data/app` 目錄，不會在模組初始化時檢查
+所有 APK。
+
+從乾淨原始碼重建模組與 `ksud`：
+
+```bash
+git clone --branch v3.5.0 --single-branch \
+  https://github.com/KernelSU-Next/KernelSU-Next.git ../ksu-next-v3.5.0
+cd ../ksu-next-v3.5.0
+git rev-list --count HEAD    # 必須是 3808（KernelSU 版本 33808）
+PATCH=../CVE-2026-98260-root/poc/99491/patches/KernelSU-Next-v3.5.0-samsung-kdp-rkp-defex.patch
+git apply --check "$PATCH"
+git apply "$PATCH"
+cd ../CVE-2026-98260-root
+# 編譯模組需要 Docker Desktop 執行中。
+bash scripts/build_ksu.sh module --src ../ksu-next-v3.5.0 \
+  --flavor ksun --profile S9380ZHSFDZL1 --register
+cp app/assets/99491_module_ksun.ko \
+  ../ksu-next-v3.5.0/userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko
+bash scripts/build_ksu.sh ksud --src ../ksu-next-v3.5.0 \
+  --flavor ksun --profile S9380ZHSFDZL1 --register
+```
+
+要使用完整 git 歷史（不要用 `--depth 1`）；若是淺層 clone，建置前先執行
+`git fetch --unshallow`，讓 Kbuild 由 3808 個提交得到版本 `33808`。patch
+沿用 KernelSU-Next 預設管理器憑證大小 `0x3e6` 與 SHA-256
+`79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7`，
+與官方 v3.5.0 APK 相符。`scripts/build_ksu.sh` 會從 `--src` 的
+`git describe --tags --abbrev=0` 取得 `KSU_GIT_TAG` 並傳給 Kbuild（Docker
+建置不含 `.git`）。建置後確認模組 log 顯示 `KernelSU-Next version: 33808`
+與 `KernelSU-Next tag: v3.5.0`，`ksud` 內含 `33808`、`3.5.0` 與
+`manager_pkg=`。
+`scripts/build_ksu.sh ksud` 會自動辨識 KernelSU-Next 的 `userspace/ksud`
+目錄配置，並直接設定 NDK 的 linker 與 bindgen 路徑；需已安裝 Rust 的
+`aarch64-linux-android` target。
+
+兩個 `--register` 指令會更新 `app/assets/profiles/assets.json` 中
+`module_99491_ksun_s9380zhsfdzl1` 與 `ksud_ksun_s9380zhsfdzl1` 的
+`sha256`，並重新產生設定檔。接著執行：
+
+```bash
+python scripts/gen_profiles.py
+python scripts/update_ko_syms.py --check
+# 缺符號時才執行：
+python scripts/update_ko_syms.py
+bash scripts/rebuild_s26u.sh
+python scripts/check_consistency.py --skip-apk
+```
+
+建置測試 APK 而不覆蓋正式 APK：
+`OUT="$PWD/.build/check/RootMyGalaxy-S25-v2.2.0-ksun350.apk" bash build_apk.sh`。
 
 ### 2. 編譯模組（99491 用）
 
@@ -82,9 +150,6 @@ bash scripts/build_ksu.sh module --src <KSU 來源目錄> --flavor ksuXYZ --prof
 更新 `assets.json` 的 `module` 項目與 `sha256`（預設 ID
 `module_99491_<flavor>_<profile 小寫>`），也可用 `--asset-id` 指定 ID。
 它不再修改 `endgame_s26u.c`。可用 `--image`、`--out` 覆寫預設值。
-`--flavor onesu` 會傳入 OneSU 套件、官方憑證大小/hash 與
-`KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`，建置後執行
-`scripts/onesu_module_check.py`；版本不是 32778 或套件／憑證不符時會失敗。
 
 ### 3. 編譯 98260 用 `ksud`
 
@@ -94,14 +159,14 @@ bash scripts/build_ksu.sh module --src <KSU 來源目錄> --flavor ksuXYZ --prof
 bash scripts/build_ksu.sh ksud --src <KSU 來源目錄> --flavor ksuXYZ --profile S9380ZHSFDZL1 --register
 ```
 
-腳本會用 Rust 以 `aarch64-linux-android` 編譯 `ksud`，自動設定
-`LIBCLANG_PATH` 指向 NDK 的 `bin`，並輸出到既有資產路徑，或預設
+腳本會用 Rust 以 `aarch64-linux-android` 編譯 `ksud`，自動設定 NDK 的
+linker 與 bindgen 路徑，並輸出到既有資產路徑，或預設
 `app/assets/ksud-ksuXYZ-pa3q-S9380ZHSFDZL1-kdp`。加 `--register`（或
 `--asset-id <ID>`）會新增／更新 `assets.json` 的 `ksud` 項目與 `sha256`，
 預設 ID 為 `ksud_<flavor>_<profile 小寫>`；不加時只印出 hash 與 JSON 項目。
-建置後請用 `strings` 或版本資訊確認是新版本。`--flavor onesu` 會設定
-`KSU_PACKAGE_NAME=one.su.kernelsu`，建置前檢查要內嵌的模組，建置後檢查從
-`ksud` 解出的內嵌模組；版本不是 32778 或憑證不符時會失敗。
+KernelSU-Next 原始碼的 `Cargo.toml` 位於 `userspace/ksud`，腳本會在該目錄
+建置，並從 `userspace/ksud/target/aarch64-linux-android/release/ksud` 取得
+執行檔。建置後請用 `strings` 或版本資訊確認是新版本。
 
 ### 4. 更新設定檔
 
@@ -212,8 +277,9 @@ python scripts/check_consistency.py --ksu-src <乾淨 KSU 來源> \
 - `managers.json` 與產生的 `Managers.java`、`managers.sh` 是否一致，
   以及 `run.sh`、`run_99491.sh` 是否使用產生函式。
 - App 與 shell 不含寫死的管理器套件、版本與名稱。
-- `Managers.versionMatches`／`manager_version_ok` 的版本規則
-  （OneSU versionName `32778-6` 或 versionCode `32778`）。
+- `Managers.versionMatches`／`manager_version_ok` 的版本規則與
+  `managers.json` 每筆管理器資料一致（例如 KernelSU v3.3.2 versionName
+  `3.3.2`、KernelSU-Next v3.5.0 versionName `3.5.0`）。
 - App 與 shell 不含寫死的資產路徑或 profile ID；`run.sh`、
   `run_99491.sh` 使用 `.env` 變數、release 檢查與 hash 驗證。
 - `profile_modules.h` 只含設定檔模組 hash，`s26u_99491` 內含所有目前模組 hash。
@@ -263,30 +329,11 @@ python scripts/check_consistency.py --ksu-src <乾淨 KSU 來源> \
 
 - `uapi/supercall.h` 找不到：在 `kernel/Kbuild` 的 `ccflags-y` 和
   `KSU_RUNNER_CFLAGS` 都加上 `-I$(KSU_KERNEL_DIR)/..`。
-- OneSU-Manager v1.0 建置：套用
-  `poc/99491/patches/onesu-samsung-rkp-safe.patch` 與
-  `poc/99491/patches/onesu-manager-kbuild-include.patch`；核心預設套件為
-  `one.su.kernelsu`。編譯配對 `ksud` 前，先把編好的模組複製到
-  `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`，執行上游的
-  `scripts/setup_cargo_config.py --ndk-root <NDK>`，並以
-  `KSU_PACKAGE_NAME=one.su.kernelsu` 建置。授權為 GPL-3.0。官方 OneSU
-  Manager v1.0 釋出 APK 的憑證大小為 `0x358`、SHA-256 為
-  `bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`；
-  建置模組時需傳入 `KSU_EXPECTED_SIZE` 與 `KSU_EXPECTED_HASH`，因為上游
-  Kbuild 預設值與官方 APK 不符，沒帶正確值時 late-load 無法登記管理器。
-  另外建置模組時要傳入 `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`（或在
-  有 2778 個提交的 git 目錄建置），讓模組版本為 `32778`；沒有 `.git` 時
-  Kbuild 會退回版本 `16`，管理器會顯示 `16-6`。
 - 98260 Root 成功但管理器顯示「尚未安裝」：模組憑證與官方管理器 APK 不符。
   98260 由 `track_throne()` 驗證；99491 透過 `ko_patch` 直接寫入
   `ksu_manager_appid`，可能掩蓋這個問題。請用官方憑證參數
   （`KSU_EXPECTED_SIZE`、`KSU_EXPECTED_HASH`）重建模組與 `ksud` 內嵌模組，
   更新 `assets.json`，執行 `gen_profiles.py`，重建 `s26u_99491` 與 APK。
-- OneSU 顯示 `Version: 16-6` 而非 `32778-6`：以
-  `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778` 重建，確認建置 log 印出
-  `KernelSU version: 32778`，並檢查 `.ko` 的 `do_get_info`。
-- 99491 取得 OneSU Root 後凍結：`late-load` 成功後不要再執行 OneSU 階段、
-  模組掛載或 `service.sh`，只在 `!late_ok` fallback 執行。
 - 98260 與 99491 選單不同：兩個漏洞共用 `managers.json` 的同一份目錄，
   `check_consistency.py` 會檢查產生檔是否一致；若儲存的選單順序改變，要更新
   `PREF_MANAGER_98260_ORDER` 遷移。

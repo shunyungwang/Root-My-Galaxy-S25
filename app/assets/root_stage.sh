@@ -9,12 +9,13 @@ set -u
 D=$(cd "$(dirname "$0")" && pwd)
 log() { echo "[stage] $*"; }
 KSUD_RUN=/data/adb/ksud
+. "$D/shell_common.sh"
 
 log "uid=$(id -u) ctx=$(cat /proc/self/attr/current)"
-if grep -q '^kernelsu ' /proc/modules; then
+if ksu_module_live; then
     log "kernelsu live"
 else
-    log "kernelsu missing"
+    log "kernelsu not live"
 fi
 if [ "$(id -u)" != "0" ]; then
     log "not uid 0"

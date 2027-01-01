@@ -78,8 +78,6 @@ public class MainActivity extends Activity {
     // deadline; keep the receipt window past that so a slow late-load is not
     // reported as an error when Shizuku stops.
     private static final long MODULE_RECOVERY_TIMEOUT_MS = 90_000L;
-    private static final long MODULE_RECOVERY_TIMEOUT_99491_MS = 90_000L;
-    private static final long MODULE_RECOVERY_TIMEOUT_ONSU_MS = 75_000L;
     private static final long MODULE_RECOVERY_POLL_MS = 250L;
     private static final String SU_ID_PROBE_CMD =
             "if command -v su >/dev/null 2>&1; then "
@@ -471,20 +469,26 @@ public class MainActivity extends Activity {
         SharedPreferences bootPrefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         String savedExploit = bootPrefs.getString(PREF_EXPLOIT, "98260");
         int startExploit = "99491".equals(savedExploit) ? 1 : 0;
+        int savedOrder = bootPrefs.getInt(PREF_MANAGER_98260_ORDER, 0);
         manager98260Pos = bootPrefs.getInt(PREF_MANAGER_98260, 0);
-        if (bootPrefs.getInt(PREF_MANAGER_98260_ORDER, 0) < 2) {
-            // Older 98260 menu order (OneSU was row 3, not row 1).
+        manager99491Pos = bootPrefs.getInt(PREF_MANAGER_99491, 0);
+        if (savedOrder < 2) {
             if (manager98260Pos == 1) manager98260Pos = 2;
             else if (manager98260Pos == 2) manager98260Pos = 3;
             else if (manager98260Pos == 3) manager98260Pos = 1;
+        }
+        if (savedOrder < 3) {
+            // OneSU Manager row was removed; keep the selected remaining manager.
+            manager98260Pos = manager98260Pos <= 1 ? 0 : manager98260Pos - 1;
+            manager99491Pos = manager99491Pos <= 1 ? 0 : manager99491Pos - 1;
             bootPrefs.edit()
                     .putInt(PREF_MANAGER_98260, manager98260Pos)
-                    .putInt(PREF_MANAGER_98260_ORDER, 2)
+                    .putInt(PREF_MANAGER_99491, manager99491Pos)
+                    .putInt(PREF_MANAGER_98260_ORDER, 3)
                     .apply();
         }
         if (manager98260Pos < 0 || manager98260Pos >= Managers.UI_PKGS.length)
             manager98260Pos = 0;
-        manager99491Pos = bootPrefs.getInt(PREF_MANAGER_99491, 0);
         if (manager99491Pos < 0 || manager99491Pos >= Managers.UI_PKGS.length)
             manager99491Pos = 0;
         exploitSpinner.setSelection(startExploit, false);
@@ -1097,7 +1101,7 @@ public class MainActivity extends Activity {
 
     /**
      * Polls for the private receipt written by the 98260 launcher, run.sh
-     * (OneSU) or the 99491 endgame; completes immediately when it appears.
+     * or the 99491 endgame; completes immediately when it appears.
      */
     private static boolean waitForRecoveryReceipt(File receipt, File extReceipt,
                                                   long timeoutMs) {
@@ -1417,22 +1421,8 @@ public class MainActivity extends Activity {
                                 "shizuku_process_died".equals(RunFailure.codeOf(e));
                         if (runStarted && receipt != null) {
                             log(s(R.string.module_recovery_wait));
-                            long receiptTimeoutMs;
-                            if ("99491".equals(mode))
-                                receiptTimeoutMs = MODULE_RECOVERY_TIMEOUT_99491_MS;
-                            else {
-                                // "auto" is resolved by run.sh; use the installed
-                                // manager's flavor so OneSU gets its full late-load
-                                // receipt window instead of the short default.
-                                String timeoutPkg = Managers.AUTO.equals(mgrPkg)
-                                        ? resolveManagerPkg(Managers.AUTO) : mgrPkg;
-                                if ("onesu".equals(Managers.flavorOfPackage(timeoutPkg)))
-                                    receiptTimeoutMs = MODULE_RECOVERY_TIMEOUT_ONSU_MS;
-                                else
-                                    receiptTimeoutMs = MODULE_RECOVERY_TIMEOUT_MS;
-                            }
                             if (waitForRecoveryReceipt(receipt, extReceipt,
-                                                       receiptTimeoutMs)) {
+                                                       MODULE_RECOVERY_TIMEOUT_MS)) {
                                 recovered = true;
                                 finishFromReceipt(mode, mgrPkg);
                             } else if (shizukuDied && "98260".equals(mode)

@@ -4,7 +4,7 @@
 package com.shunyung.rootmygalaxy;
 
 final class AppVersion {
-    static final String NAME = "2.1.3";
+    static final String NAME = "2.2.0";
 
     private AppVersion() {}
 }

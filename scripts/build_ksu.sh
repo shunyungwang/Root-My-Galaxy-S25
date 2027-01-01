@@ -27,12 +27,6 @@ ASSETS="$ROOT/app/assets"
 GEN="$ROOT/scripts/gen_profiles.py"
 DEFAULT_IMAGE="ghcr.io/ylarod/ddk-min:android15-6.6-20260828"
 KDIR_IN_IMAGE="/opt/ddk/kdir/android15-6.6"
-ONESU_FLAVOR="onesu"
-ONESU_PACKAGE="one.su.kernelsu"
-ONESU_CERT_SIZE="0x358"
-ONESU_CERT_HASH="bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc"
-ONESU_GIT_VERSION="2778"
-ONESU_CHECK="$ROOT/scripts/onesu_module_check.py"
 
 if [ -z "${PY:-}" ]; then
     for cand in python python3 py; do
@@ -138,20 +132,13 @@ build_module() {
     [ -d "$WORK/src/kernel" ] || { echo "source has no kernel/ directory: $SRC" >&2; exit 1; }
     WIN_WORK=$(cygpath -m "$WORK/src" 2>/dev/null || echo "$WORK/src")
     MAKE_ARGS=()
-    if [ "$FLAVOR" = "$ONESU_FLAVOR" ]; then
-        MAKE_ARGS=(
-            KSU_PACKAGE_NAME="$ONESU_PACKAGE"
-            KSU_EXPECTED_SIZE="$ONESU_CERT_SIZE"
-            KSU_EXPECTED_HASH="$ONESU_CERT_HASH"
-            KSU_GIT_VERSION_VALID=1
-            KSU_GIT_VERSION="$ONESU_GIT_VERSION"
-        )
-    else
-        # Kbuild's fallback version is 32525, not the upstream tag version.
-        SRC_GIT_VERSION=$(git -C "$SRC" rev-list --count HEAD 2>/dev/null || true)
-        if [ -n "$SRC_GIT_VERSION" ]; then
-            MAKE_ARGS+=(KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION="$SRC_GIT_VERSION")
-        fi
+    # Kbuild's fallback version is 32525, not the upstream tag version.
+    # The Docker build excludes .git, so pass both values explicitly;
+    # without KSU_GIT_TAG the module reports v0.0.0.
+    if SRC_GIT_VERSION=$(git -C "$SRC" rev-list --count HEAD 2>/dev/null); then
+        SRC_GIT_TAG=$(git -C "$SRC" describe --tags --abbrev=0 2>/dev/null || true)
+        MAKE_ARGS+=(KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION="$SRC_GIT_VERSION")
+        [ -z "$SRC_GIT_TAG" ] || MAKE_ARGS+=(KSU_GIT_TAG="$SRC_GIT_TAG")
     fi
     echo "Building module $FLAVOR ($RELEASE, profile $PROFILE) in $IMAGE ..."
     MSYS_NO_PATHCONV=1 docker run --rm --privileged \
@@ -186,12 +173,6 @@ make -j"$(nproc)" "$@"
     [ -x "$STRIP" ] || STRIP="$NDK/toolchains/llvm/prebuilt/$STRIP_HOST/bin/llvm-strip"
     [ -x "$STRIP" ] || { echo "llvm-strip not found under $NDK" >&2; exit 1; }
     "$STRIP" --strip-debug "$KO"
-    if [ "$FLAVOR" = "$ONESU_FLAVOR" ]; then
-        "$PY" "$ONESU_CHECK" module "$KO" || {
-            echo "OneSU module check failed; refusing to ship the module" >&2
-            exit 1
-        }
-    fi
     mkdir -p "$(dirname "$OUT")"
     cp -f "$KO" "$OUT"
     SHA=$(sha256sum "$OUT" | cut -d' ' -f1)
@@ -231,36 +212,29 @@ build_ksud() {
     [ -d "$NDK/toolchains/llvm/prebuilt/$HOST_TAG" ] || HOST_TAG=linux-x86_64
     NDK_BIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
     [ -d "$NDK_BIN" ] || { echo "NDK bin not found: $NDK_BIN" >&2; exit 1; }
-    [ -f "$SRC/Cargo.toml" ] || { echo "not a KernelSU source tree: $SRC" >&2; exit 1; }
-    if [ "$FLAVOR" = "$ONESU_FLAVOR" ]; then
-        EMBEDDED_KO="$SRC/userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko"
-        [ -f "$EMBEDDED_KO" ] || {
-            echo "missing OneSU module to embed: $EMBEDDED_KO" >&2
-            exit 1
-        }
-        "$PY" "$ONESU_CHECK" module "$EMBEDDED_KO" || {
-            echo "refusing to build OneSU ksud with a wrong version or certificate" >&2
-            exit 1
-        }
+    if [ -f "$SRC/Cargo.toml" ]; then
+        CARGO_DIR="$SRC"
+    elif [ -f "$SRC/userspace/ksud/Cargo.toml" ]; then
+        CARGO_DIR="$SRC/userspace/ksud"
+    else
+        echo "not a KernelSU source tree: $SRC" >&2
+        exit 1
     fi
+    CC_TARGET="$NDK_BIN/aarch64-linux-android${API:-30}-clang"
+    [ ! -f "$CC_TARGET.cmd" ] || CC_TARGET="$CC_TARGET.cmd"
+    SYSROOT="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/sysroot"
+    NDK_SYSROOT=$(cygpath -m "$SYSROOT" 2>/dev/null || echo "$SYSROOT")
     echo "Building ksud ($FLAVOR, profile $PROFILE) for aarch64-linux-android ..."
     (
-        cd "$SRC"
-        if [ "$FLAVOR" = "$ONESU_FLAVOR" ]; then
-            export KSU_PACKAGE_NAME="$ONESU_PACKAGE"
-        fi
+        cd "$CARGO_DIR"
         PATH="$NDK_BIN:$PATH" \
         LIBCLANG_PATH=$(cygpath -w "$NDK_BIN" 2>/dev/null || echo "$NDK_BIN") \
+        CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_TARGET" \
+        BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android="--sysroot=$NDK_SYSROOT -I$NDK_SYSROOT/usr/include/aarch64-linux-android" \
             cargo build --release --locked --target aarch64-linux-android -p ksud
     )
-    BIN="$SRC/target/aarch64-linux-android/release/ksud"
+    BIN="$CARGO_DIR/target/aarch64-linux-android/release/ksud"
     [ -f "$BIN" ] || { echo "build produced no ksud: $BIN" >&2; exit 1; }
-    if [ "$FLAVOR" = "$ONESU_FLAVOR" ]; then
-        "$PY" "$ONESU_CHECK" ksud "$BIN" || {
-            echo "OneSU ksud embedded module check failed; refusing to ship ksud" >&2
-            exit 1
-        }
-    fi
     mkdir -p "$(dirname "$OUT")"
     cp -f "$BIN" "$OUT"
     chmod 755 "$OUT" 2>/dev/null || true

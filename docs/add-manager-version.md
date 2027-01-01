@@ -5,13 +5,12 @@ add a new version (for example KernelSU v3.3.3) or a new manager (a new SU app).
 
 Before you change a manager, also read
 [`manager-integration-checklist.md`](manager-integration-checklist.md). It
-records the OneSU Manager v1.0 problems fixed in v2.1.1 and the checks that
-must pass so those problems do not return.
+records the checks that must pass so manager problems do not return.
 
 Current support:
 
-- 98260 exploit: OneSU Manager v1.0, KernelSU v3.3.2, KernelSU-Next v3.4.2.
-- 99491 exploit: the same managers as 98260, including OneSU Manager v1.0.
+- 98260 exploit: KernelSU v3.3.2, KernelSU-Next v3.5.0.
+- 99491 exploit: the same managers as 98260.
 
 Asset paths and SHA-256 values live in `app/assets/profiles/assets.json`.
 Profiles, code and scripts refer to asset IDs only and must not hard-code
@@ -39,9 +38,8 @@ use this name.
 
 | flavor | Manager | Package | Version check |
 |---|---|---|---|
-| `onesu` | OneSU Manager v1.0 | `one.su.kernelsu` (also `.pr`) | versionName `32778-6` or versionCode 32778 |
 | `ksu332` | KernelSU v3.3.2 | `me.weishu.kernelsu` (also `.pr`) | versionName `3.3.2` |
-| `ksun` | KernelSU-Next v3.4.2 | `com.rifsxd.ksunext` (also `.pr`) | versionName `3.4.2` |
+| `ksun` | KernelSU-Next v3.5.0 | `com.rifsxd.ksunext` (also `.pr`) | versionName `3.5.0` |
 
 ## 2. Add a new version of an existing manager
 
@@ -60,16 +58,87 @@ JSON.
 
 1. Get the source of the new KernelSU version. Pin the tag or commit.
 2. Apply the patch of the previous version to the new source and resolve
-   conflicts. The patches are in
-   `Root-My-Galaxy-Payloads-main/kernelsu/patches/`.
-3. Save the result as
-   `kernelsu/patches/KernelSU-vX.Y.Z-samsung-kdp-rkp-defex.patch`.
+   conflicts. Patches are in `Root-My-Galaxy-Payloads-main/kernelsu/patches/`
+   (older releases) or this repository's `poc/99491/patches/`.
+3. Save the result in this repository under `poc/99491/patches/`
+   (`KernelSU-vX.Y.Z-samsung-kdp-rkp-defex.patch` or
+   `KernelSU-Next-vX.Y.Z-samsung-kdp-rkp-defex.patch`) without modifying
+   `Root-My-Galaxy-Payloads-main/`.
 4. Run `git apply --check` on a clean copy of the new source to confirm that
    the patch applies.
 5. Confirm that the Samsung KDP, RKP and DEFEX fixes are still present,
    especially in `kernel/Kbuild`, `kernel/core/init.c`,
    `kernel/hook/tp_marker.c`, `kernel/hook/arm64/patch_memory.c`,
    `kernel/feature/selinux_hide.c` and `userspace/ksud/src/late_load.rs`.
+
+#### KernelSU-Next v3.5.0
+
+The conflict-resolved patch for KernelSU-Next v3.5.0 (tag `v3.5.0`, commit
+`11c5ff88`) is saved in this repository at
+`poc/99491/patches/KernelSU-Next-v3.5.0-samsung-kdp-rkp-defex.patch`
+(SHA-256
+`25448fb78924daf50f507dece19bc052052908682e5b46dcfea53e653f29687f`).
+It changes 19 files: Samsung KDP/RKP/DEFEX support, the SELinux hide and
+syscall-hook kprobe fallbacks (including `selinux_inode_setxattr` and
+`sel_sidtab_hash_stats_ops.read` for "Hide SELinux modifications"), DEFEX credential synchronization, the
+`ksud` `finish_install`/`utils.rs` changes, and `-I$(KSU_KERNEL_DIR)/..`
+in both `ccflags-y` and `KSU_RUNNER_CFLAGS` for the new `preinit/runner`.
+Without the runner include path the build fails with
+`'uapi/supercall.h' file not found`. The patch also backports KernelSU-Next
+PR #1819: `ksud late-load --package-name` passes `manager_pkg=` to the
+kernel, and the unpinned module filters `/data/app` to that package instead
+of inspecting every APK during module init.
+
+To rebuild the module and `ksud` from a clean checkout:
+
+```bash
+git clone --branch v3.5.0 --single-branch \
+  https://github.com/KernelSU-Next/KernelSU-Next.git ../ksu-next-v3.5.0
+cd ../ksu-next-v3.5.0
+git rev-list --count HEAD    # must be 3808 -> KernelSU version 33808
+PATCH=../CVE-2026-98260-root/poc/99491/patches/KernelSU-Next-v3.5.0-samsung-kdp-rkp-defex.patch
+git apply --check "$PATCH"
+git apply "$PATCH"
+cd ../CVE-2026-98260-root
+# The module build needs Docker Desktop running.
+bash scripts/build_ksu.sh module --src ../ksu-next-v3.5.0 \
+  --flavor ksun --profile S9380ZHSFDZL1 --register
+cp app/assets/99491_module_ksun.ko \
+  ../ksu-next-v3.5.0/userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko
+bash scripts/build_ksu.sh ksud --src ../ksu-next-v3.5.0 \
+  --flavor ksun --profile S9380ZHSFDZL1 --register
+```
+
+Use a full clone, not `--depth 1`; if the checkout is shallow, run
+`git fetch --unshallow` before building so Kbuild derives version `33808`
+from 3808 commits. The patch keeps the KernelSU-Next default manager
+certificate size `0x3e6` and SHA-256
+`79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7`, which
+matches the official v3.5.0 APK. `scripts/build_ksu.sh` derives
+`KSU_GIT_TAG` from `git describe --tags --abbrev=0` in `--src` and passes it
+to Kbuild because the Docker build excludes `.git`. Check that the module
+build log prints `KernelSU-Next version: 33808` and
+`KernelSU-Next tag: v3.5.0`, and that `ksud` contains `33808`, `3.5.0` and
+`manager_pkg=`. `scripts/build_ksu.sh ksud` detects the KernelSU-Next
+`userspace/ksud` Cargo layout and sets the NDK linker and bindgen paths
+itself; the Rust target `aarch64-linux-android` must be installed.
+
+Both `--register` commands update the `sha256` values for
+`module_99491_ksun_s9380zhsfdzl1` and `ksud_ksun_s9380zhsfdzl1` in
+`app/assets/profiles/assets.json` and regenerate the generated profiles.
+Then run:
+
+```bash
+python scripts/gen_profiles.py
+python scripts/update_ko_syms.py --check
+# Only if symbols are missing:
+python scripts/update_ko_syms.py
+bash scripts/rebuild_s26u.sh
+python scripts/check_consistency.py --skip-apk
+```
+
+To build a test APK without changing the release APK:
+`OUT="$PWD/.build/check/RootMyGalaxy-S25-v2.2.0-ksun350.apk" bash build_apk.sh`.
 
 ### 2.2 Build the module (for 99491)
 
@@ -91,10 +160,7 @@ for `assets.json`. With `--register`, it adds or updates the `module` entry and
 `sha256` in `assets.json` (default ID
 `module_99491_<flavor>_<lowercase profile>`); `--asset-id` selects another ID.
 It no longer edits `endgame_s26u.c`. Use `--image` or `--out` to change the
-defaults. For `--flavor onesu`, the script passes the OneSU package, official
-certificate size/hash and `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778` to
-`make`, then runs `scripts/onesu_module_check.py`; it fails if the module
-version is not 32778 or the package/certificate is wrong.
+defaults.
 
 ### 2.3 Build `ksud` (for 98260)
 
@@ -104,17 +170,17 @@ In the patched source tree, run:
 bash scripts/build_ksu.sh ksud --src <patched KSU tree> --flavor ksuXYZ --profile S9380ZHSFDZL1 --register
 ```
 
-The script builds `ksud` for `aarch64-linux-android` with Rust. It sets
-`LIBCLANG_PATH` to the `bin` folder of the NDK and writes to the registered
-asset path, or by default
+The script builds `ksud` for `aarch64-linux-android` with Rust. It sets the
+NDK linker and bindgen paths and writes to the registered asset path, or by
+default
 `app/assets/ksud-ksuXYZ-pa3q-S9380ZHSFDZL1-kdp`. With `--register` (or
 `--asset-id <ID>`) it adds or updates the `ksud` entry and `sha256` in
 `assets.json` (default ID `ksud_<flavor>_<lowercase profile>`); without it, it
-only prints the hash and JSON entry. After the build, confirm the new version
-with `strings` or version output. For `--flavor onesu`, the script sets
-`KSU_PACKAGE_NAME=one.su.kernelsu`, checks the module to embed before the
-build, and checks the module extracted from the built `ksud` afterwards; it
-fails if the version is not 32778 or the certificate is wrong.
+only prints the hash and JSON entry. For KernelSU-Next source trees, which
+keep `Cargo.toml` under `userspace/ksud`, the script builds from that
+directory and reads the binary from
+`userspace/ksud/target/aarch64-linux-android/release/ksud`. After the build,
+confirm the new version with `strings` or version output.
 
 ### 2.4 Update the profiles
 
@@ -239,8 +305,9 @@ The checker verifies:
   and `run.sh` and `run_99491.sh` use the generated helper functions.
 - The app and shell scripts contain no hard-coded manager packages, versions
   or names.
-- The version rule in `Managers.versionMatches`/`manager_version_ok` (OneSU
-  versionName `32778-6` or versionCode `32778`).
+- The version rule in `Managers.versionMatches`/`manager_version_ok` matches
+  each manager entry in `managers.json` (for example KernelSU v3.3.2
+  versionName `3.3.2` and KernelSU-Next v3.5.0 versionName `3.5.0`).
 - The App and shell scripts contain no hard-coded asset paths or profile IDs;
   `run.sh` and `run_99491.sh` use `.env` variables, the release check and
   hash verification.
@@ -298,21 +365,6 @@ Do all steps in section 2, plus:
 
 - `uapi/supercall.h` not found: add `-I$(KSU_KERNEL_DIR)/..` to both
   `ccflags-y` and `KSU_RUNNER_CFLAGS` in `kernel/Kbuild`.
-- OneSU-Manager v1.0 build: apply
-  `poc/99491/patches/onesu-samsung-rkp-safe.patch` and
-  `poc/99491/patches/onesu-manager-kbuild-include.patch`; the default kernel
-  package is `one.su.kernelsu`. Before building the paired `ksud`, copy the
-  built module to `userspace/ksud/bin/aarch64/android15-6.6_kernelsu.ko`,
-  run the upstream `scripts/setup_cargo_config.py --ndk-root <NDK>`, and
-  build with `KSU_PACKAGE_NAME=one.su.kernelsu`. License: GPL-3.0. The official
-  OneSU Manager v1.0 release APK certificate is size `0x358` and SHA-256
-  `bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc`; pass
-  those as `KSU_EXPECTED_SIZE` and `KSU_EXPECTED_HASH` when building the
-  module, because the upstream Kbuild defaults do not match the release APK
-  and late-load cannot crown the manager without the correct values. Also
-  pass `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778` (or build in a git
-  checkout with 2778 commits) so the module reports version `32778`; without
-  `.git`, Kbuild falls back to version `16` and the manager shows `16-6`.
 - 98260 root succeeds but the manager says "not installed": the module
   certificate does not match the released manager APK. 98260 checks it in
   `track_throne()`; 99491 writes `ksu_manager_appid` through `ko_patch` and
@@ -320,12 +372,6 @@ Do all steps in section 2, plus:
   `ksud` with the official certificate (`KSU_EXPECTED_SIZE`,
   `KSU_EXPECTED_HASH`), update `assets.json`, run `gen_profiles.py`, rebuild
   `s26u_99491`, and rebuild the APK.
-- OneSU shows `Version: 16-6` instead of `32778-6`: rebuild with
-  `KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2778`, confirm the build log says
-  `KernelSU version: 32778`, and check `do_get_info` in the `.ko`.
-- Device freezes after OneSU 99491 root: do not run OneSU stages, module
-  mounts, or `service.sh` again after `late-load` succeeds; run them only in
-  the `!late_ok` fallback.
 - 98260 and 99491 menus differ: both exploits share the same catalog from
   `managers.json`; `check_consistency.py` checks that the generated files
   agree. Update the `PREF_MANAGER_98260_ORDER` migration if the saved order

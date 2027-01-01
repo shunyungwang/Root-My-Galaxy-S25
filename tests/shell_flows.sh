@@ -100,41 +100,18 @@ EOF
 
 cat > "$BIN/sleep" <<'EOF'
 #!/bin/sh
+if [ -n "${FAKE_MODULES_LIVE_AFTER:-}" ] && [ -n "${FAKE_MODULES_FILE:-}" ] && \
+   [ -n "${FAKE_MODULES_LIVE_FILE:-}" ] && [ -n "${FAKE_MODULES_SLEEP_STATE:-}" ]; then
+    n=0
+    [ -f "$FAKE_MODULES_SLEEP_STATE" ] && read -r n < "$FAKE_MODULES_SLEEP_STATE"
+    n=$((n + 1))
+    printf '%s\n' "$n" > "$FAKE_MODULES_SLEEP_STATE"
+    if [ "$n" -ge "$FAKE_MODULES_LIVE_AFTER" ]; then
+        cp "$FAKE_MODULES_LIVE_FILE" "$FAKE_MODULES_FILE"
+    fi
+fi
 if [ "${FAKE_SLEEP_REAL:-0}" = "1" ]; then
     exec "$REAL_SLEEP" "$@"
-fi
-exit 0
-EOF
-
-cat > "$BIN/pidof" <<'EOF'
-#!/bin/bash
-if [ -n "${FAKE_PID_SEQ:-}" ]; then
-    state="${FAKE_PID_STATE:-/tmp/rmg-pid-state}"
-    n=1
-    if [ -f "$state" ]; then
-        read -r n < "$state"
-        n=$((n + 1))
-    fi
-    printf '%s\n' "$n" > "$state"
-    read -r -a pids <<< "$FAKE_PID_SEQ"
-    idx=$((n - 1))
-    if [ "$idx" -lt "${#pids[@]}" ]; then
-        printf '%s\n' "${pids[$idx]}"
-        exit 0
-    fi
-    exit 1
-fi
-if [ -n "${FAKE_PID_VALUE:-}" ]; then
-    printf '%s\n' "$FAKE_PID_VALUE"
-    exit 0
-fi
-exit 1
-EOF
-
-cat > "$BIN/am" <<'EOF'
-#!/bin/sh
-if [ -n "${FAKE_AM_LOG:-}" ]; then
-    printf 'am %s\n' "$*" >> "$FAKE_AM_LOG"
 fi
 exit 0
 EOF
@@ -142,6 +119,10 @@ EOF
 cat > "$BIN/su" <<'EOF'
 #!/bin/sh
 if [ -n "${FAKE_SU_OUT:-}" ]; then
+    if [ -n "${FAKE_SU_STATE_LOG:-}" ] && [ -f "${FAKE_MODULES_FILE:-}" ]; then
+        read -r line < "$FAKE_MODULES_FILE"
+        printf '%s\n' "$line" >> "$FAKE_SU_STATE_LOG"
+    fi
     printf '%s\n' "$FAKE_SU_OUT"
     exit "${FAKE_SU_RC:-0}"
 fi
@@ -167,8 +148,10 @@ FAILS=0
 reset_fakes() {
     unset FAKE_UNAME_R FAKE_BOOT_ID FAKE_MODULES_FILE FAKE_INSTALLED_PKG \
           FAKE_APK_PATH FAKE_MANAGER_VERSION FAKE_MANAGER_VC FAKE_MANAGER_UID \
-          FAKE_PID_VALUE FAKE_PID_SEQ FAKE_PID_STATE FAKE_AM_LOG FAKE_SLEEP_REAL \
+          FAKE_SLEEP_REAL \
           FAKE_PAYLOAD_MODE FAKE_PAYLOAD_EXTRA FAKE_SU_OUT FAKE_SU_RC FAKE_PGREP_OUT \
+          FAKE_MODULES_LIVE_AFTER FAKE_MODULES_LIVE_FILE FAKE_MODULES_SLEEP_STATE \
+          FAKE_SU_STATE_LOG \
           CVE_EXPLOIT_MODE CVE_MANAGER_PKG CVE_PROFILE_ENV CVE_KSU_MANAGER \
           CVE_KSU_MANAGER_LIB CVE_KSU_MANAGER_APPID CVE99491_FLAVOR CVE_RECEIPT_FILE
     export FAKE_BOOT_ID="test-boot-id"
@@ -240,6 +223,16 @@ install_fake_launcher() {
     : > "$WORK/libmagicroot.so"
     cat > "$WORK/magicroot" <<'EOF'
 #!/bin/sh
+if [ "${1:-}" = "payload" ] && [ "${FAKE_PAYLOAD_MODE:-}" = "wait_live" ]; then
+    : > "$4"
+    i=0
+    while [ "$i" -lt 100 ]; do
+        grep -q ' Live ' "$FAKE_MODULES_FILE" 2>/dev/null && exit 0
+        i=$((i + 1))
+        "$REAL_SLEEP" 0.05
+    done
+    exit 1
+fi
 if [ "${1:-}" = "payload" ] && [ "${FAKE_PAYLOAD_MODE:-}" = "park" ]; then
     printf 'sam timer setup failed\nparking without reap (zombie held)\n' > "$4"
     if [ -n "${FAKE_PAYLOAD_EXTRA:-}" ]; then
@@ -331,42 +324,6 @@ printf '%s\n' "$FAKE_BOOT_ID" > "$WORK/PARKED"
 run_with_fakes sh "$WORK/run.sh"
 expect_case "parked marker same boot" 1 "FAIL=parked_zombie"
 
-# 5. OneSU late-load wait times out and force-stops the manager.
-reset_fakes
-export FAKE_PID_VALUE="100"
-export FAKE_AM_LOG="$TMP/am.log"
-: > "$FAKE_AM_LOG"
-run_with_fakes sh -c '. "$1/shell_common.sh"; wait_onesu_late_load "$2" 100' \
-    _ "$ASSETS" "$MGR_PKG"
-if [ "$RC" -ne 1 ]; then
-    fail "late-load timeout (rc=$RC expected=1)"
-elif [[ "$OUT" != *"OneSU late-load completion not observed"* ]]; then
-    fail "late-load timeout (missing timeout message)"
-elif ! grep -q "am force-stop $MGR_PKG" "$FAKE_AM_LOG"; then
-    fail "late-load timeout (manager was not force-stopped)"
-else
-    pass "late-load timeout"
-fi
-
-# 6. OneSU late-load succeeds after the manager restarts with a stable pid.
-reset_fakes
-export FAKE_PID_SEQ="200 200 200"
-export FAKE_PID_STATE="$TMP/pid-success.state"
-rm -f "$FAKE_PID_STATE"
-export FAKE_AM_LOG="$TMP/am-success.log"
-: > "$FAKE_AM_LOG"
-run_with_fakes sh -c '. "$1/shell_common.sh"; wait_onesu_late_load "$2" 100' \
-    _ "$ASSETS" "$MGR_PKG"
-if [ "$RC" -ne 0 ]; then
-    fail "late-load success (rc=$RC expected=0)"
-elif [[ "$OUT" != *"OneSU late-load complete"* ]]; then
-    fail "late-load success (missing completion message)"
-elif [ -s "$FAKE_AM_LOG" ]; then
-    fail "late-load success (manager was force-stopped)"
-else
-    pass "late-load success"
-fi
-
 # 7. 99491 live module mismatch reports reboot_required (rc=42).
 reset_fakes
 make_99491_work
@@ -428,6 +385,57 @@ elif ! grep -q '^result=done$' "$WORK/result.env"; then
     fail "live module su probe (bad result.env)"
 else
     pass "live module su probe"
+fi
+
+# 10a. A module stuck in Loading must not report done.
+reset_fakes
+make_fixture_work
+rebase_run_sh
+install_fake_launcher
+export FAKE_UNAME_R="$KERNEL_RELEASE"
+set_manager_fakes
+export CVE_MANAGER_PKG="$MGR_PKG"
+FAKE_MODULES_FILE="$TMP/modules-loading-98260"
+printf 'kernelsu 12345 0 - Loading 0x0000000000000000\n' > "$FAKE_MODULES_FILE"
+export FAKE_MODULES_FILE
+export FAKE_SU_OUT="uid=0(root) gid=0(root) groups=0(root) context=u:r:ksu:s0"
+run_with_fakes sh "$WORK/run_rebased.sh"
+if [ "$RC" -ne 1 ]; then
+    fail "loading module is not done (rc=$RC expected=1)"
+elif grep -q '^result=done$' "$WORK/result.env" || \
+     ! grep -q '^result=fail$' "$WORK/result.env"; then
+    fail "loading module is not done (bad result.env)"
+elif [[ "$OUT" == *"su -c id:"* ]]; then
+    fail "loading module is not done (su probe ran while Loading)"
+else
+    pass "loading module is not done"
+fi
+
+# 10b. A module that reaches Live completes only after the Live transition.
+prepare_98260_run
+export FAKE_PAYLOAD_MODE="wait_live"
+export FAKE_MODULES_FILE="$TMP/modules-loading-to-live"
+printf 'kernelsu 12345 0 - Loading 0x0000000000000000\n' > "$FAKE_MODULES_FILE"
+FAKE_MODULES_LIVE_FILE="$TMP/modules-live-only"
+printf 'kernelsu 12345 0 - Live 0x0000000000000000\n' > "$FAKE_MODULES_LIVE_FILE"
+export FAKE_MODULES_LIVE_FILE
+export FAKE_MODULES_LIVE_AFTER="5"
+export FAKE_MODULES_SLEEP_STATE="$TMP/modules-live-after.state"
+: > "$FAKE_MODULES_SLEEP_STATE"
+export FAKE_SU_STATE_LOG="$TMP/su-state.log"
+: > "$FAKE_SU_STATE_LOG"
+export FAKE_SU_OUT="uid=0(root) gid=0(root) groups=0(root) context=u:r:ksu:s0"
+run_with_fakes sh "$WORK/run_rebased.sh"
+if [ "$RC" -ne 0 ]; then
+    fail "loading to live completion (rc=$RC expected=0)"
+elif ! grep -q '^result=done$' "$WORK/result.env"; then
+    fail "loading to live completion (bad result.env)"
+elif [ ! -s "$FAKE_SU_STATE_LOG" ] || \
+     grep -q ' Loading ' "$FAKE_SU_STATE_LOG" || \
+     ! grep -q ' Live ' "$FAKE_SU_STATE_LOG"; then
+    fail "loading to live completion (su probe did not wait for Live)"
+else
+    pass "loading to live completion"
 fi
 
 # 11. clean.sh removes the work dir and every root staging file.

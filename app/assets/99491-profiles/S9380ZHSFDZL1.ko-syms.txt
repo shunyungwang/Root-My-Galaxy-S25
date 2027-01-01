@@ -1,9 +1,9 @@
 # format: 1
 # kernel_release: 6.6.127-android15-8-p51d15ae-abogkiS9380ZHSFDZL1-4k
-# symbol_count: 269
-# note: union of undefined symbols for the OneSU Manager android15-6.6 module and the
-#   Root My Galaxy S9380 kdp KernelSU v3.3.2 / KernelSU-Next v3.4.2
-#   android15-6.6 modules, plus init_cred for the track_throne fallback patch;
+# symbol_count: 275
+# note: union of undefined symbols for the Root My Galaxy S9380 kdp
+#   KernelSU v3.3.2 / KernelSU-Next v3.5.0 android15-6.6 modules,
+#   plus init_cred for the track_throne fallback patch;
 #   link-time VAs from S9380 boot.img (poc/99491/symbols/S9380ZHSFDZL1.json); ko_patch adds the boot slide
 ___ratelimit ffffffc081141884
 __alloc_pages ffffffc08035f310
@@ -16,6 +16,7 @@ __check_object_size ffffffc0803c64bc
 __copy_overflow ffffffc0802de764
 __cpu_online_mask ffffffc08233ac18
 __free_pages ffffffc080362c0c
+__get_free_pages ffffffc080362e84
 __get_task_comm ffffffc0803d8354
 __hashtab_insert ffffffc0807103fc
 __init_swait_queue_head ffffffc08011a144
@@ -33,6 +34,7 @@ __set_fixmap ffffffc08003d85c
 __stack_chk_fail ffffffc08115a720
 __task_pid_nr_ns ffffffc0800dc998
 __tracepoint_sys_enter ffffffc0824f4ed0
+__tracepoint_sys_exit ffffffc0824f4f20
 __wake_up ffffffc08011ab98
 _copy_to_iter ffffffc0807f0544
 _find_first_bit ffffffc0807f67b8
@@ -110,6 +112,7 @@ find_vpid ffffffc0800dc238
 finish_wait ffffffc08011a94c
 fortify_panic ffffffc081156888
 fput ffffffc0803d0d20
+free_pages ffffffc080362f24
 free_uid ffffffc0800c2c88
 fsnotify_add_mark ffffffc0804321cc
 fsnotify_alloc_group ffffffc080430d54
@@ -118,6 +121,7 @@ fsnotify_destroy_mark ffffffc080431ae0
 fsnotify_init_mark ffffffc0804328dc
 fsnotify_put_group ffffffc080430b64
 fsnotify_put_mark ffffffc080431148
+fsnotify_wait_marks_destroyed ffffffc080432934
 generic_file_llseek ffffffc0803cbe0c
 get_pid_task ffffffc0800dc78c
 get_task_cred ffffffc0800e481c
@@ -211,6 +215,7 @@ security_bounded_transition ffffffc080719730
 security_release_secctx ffffffc0806f9e78
 security_secctx_to_secid ffffffc0806f9dec
 security_secid_to_secctx ffffffc0806f9d68
+security_sid_to_context ffffffc08071ac10
 selinux_blob_sizes ffffffc08180f170
 selinux_state ffffffc0825a0810
 selinux_status_update_policyload ffffffc08070f3e8
@@ -227,6 +232,7 @@ sidtab_destroy ffffffc0807119a8
 sidtab_search_entry ffffffc080710e04
 sidtab_sid2str_get ffffffc080711d38
 sidtab_sid2str_put ffffffc080711b38
+simple_read_from_buffer ffffffc08040c4e0
 snprintf ffffffc081146a24
 sort ffffffc0807eae00
 sprintf ffffffc081146bbc

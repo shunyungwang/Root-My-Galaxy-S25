@@ -65,7 +65,7 @@ echo "author=Shunyung Wang"
 
 # A module loaded by another path.  If its userspace is already installed,
 # reuse it; if shell su is unavailable, try the GRANT_ROOT bootstrap once.
-if grep -q '^kernelsu ' /proc/modules; then
+if ksu_module_live; then
     echo "[ksu] module already live; probe existing userspace"
     if ! "$D/magicroot" --check; then
         echo "FAIL=precheck"
@@ -214,18 +214,7 @@ snapshot_logs() {
     } 2>/dev/null | redact_log > /sdcard/timeroot.log 2>/dev/null
 }
 
-# OneSU's `late-load` daemonizes before it runs the module stages and only
-# force-stops/restarts the manager after every stage finishes. The module is
-# visible in /proc/modules much earlier, so opening the manager immediately
-# makes OneSU Manager's root shell/install race late-load and can freeze or
-# reboot the device. Wait until the manager restart has settled
-# (wait_onesu_late_load in shell_common.sh).
 export CVE98260_KSU_PACKAGE="$MGR"
-export CVE_98260_FLAVOR="$FLAVOR"
-MGR_PID_BEFORE=0
-if [ "$FLAVOR" = "onesu" ]; then
-    MGR_PID_BEFORE=$(first_pid_of "$MGR")
-fi
 # Root-executed logs from an earlier run may not be removable by the shell
 # user (Enforcing SELinux), so never treat an old log as this run's result.
 rm -f "$ACTION_LOG" "$D/run.log" /data/local/tmp/cve98260/life-worker.log 2>/dev/null
@@ -240,7 +229,6 @@ flush_payload_log() {
         new_output=1
         if [ -n "$_fpl_new" ]; then
             printf '%s\n' "$_fpl_new"
-            printf '%s\n' "$_fpl_new" | grep -q '^CVE98260_APP_ROOT_PROOF' && proof_seen=1
             printf '%s\n' "$_fpl_new" | grep -qF 'parking without reap (zombie held)' && park_seen=1
             printf '%s\n' "$_fpl_new" | grep -qF 'umhpipe done -- parking without reap' && umhpark_seen=1
         fi
@@ -248,7 +236,7 @@ flush_payload_log() {
     return 0
 }
 
-# OneSU writes its receipt only after wait_onesu_late_load and su verified.
+# run.sh can write the private receipt after su verification.
 receipt_path_valid() {
     case "${1:-}" in
         /data/user/0/*/files/root.receipt|/data/data/*/files/root.receipt) return 0 ;;
@@ -279,7 +267,6 @@ seen=0
 tick=0
 last_snap=0
 new_output=0
-proof_seen=0
 park_seen=0
 umhpark_seen=0
 snapshot_logs
@@ -288,8 +275,8 @@ while :; do
     new_output=0
     flush_payload_log
     ksu_live=0
-    grep -q '^kernelsu ' /proc/modules 2>/dev/null && ksu_live=1
-    if [ "$proof_seen" = 1 ]; then
+    ksu_module_live && ksu_live=1
+    if [ "$ksu_live" = 1 ]; then
         ok=1
         break
     fi
@@ -309,32 +296,19 @@ while :; do
         ACT_TS=$(stat -c %Y "$ACTION_LOG" 2>/dev/null || echo 0)
         if [ "$ACT_TS" -ge "$START_TS" ] && \
            grep -q '^outer_rc=' "$ACTION_LOG" 2>/dev/null; then
-            sleep 2
-            if ! grep -q '^kernelsu ' /proc/modules 2>/dev/null; then
-                echo "[umh] UMH action finished without loading kernelsu"
-                ok=2
+            if wait_ksu_live 10; then
+                ok=1
                 break
             fi
+            echo "[umh] UMH action finished without loading kernelsu"
+            break
         fi
     fi
     if ! kill -0 "$launcher_pid" 2>/dev/null; then
-        if [ "$ksu_live" = 0 ]; then
-            # Shizuku can be stopped during late-load and take the launcher
-            # with it.  The timer and UMH work are already queued, so give the
-            # module a few seconds to appear before failing this run.
-            _ldead_wait=0
-            while [ "$_ldead_wait" -lt 5 ]; do
-                sleep 1
-                _ldead_wait=$((_ldead_wait + 1))
-                flush_payload_log
-                if [ "$proof_seen" = 1 ] || \
-                   grep -q '^kernelsu ' /proc/modules 2>/dev/null; then
-                    break
-                fi
-            done
-        fi
-        if [ "$proof_seen" = 1 ] || \
-           grep -q '^kernelsu ' /proc/modules 2>/dev/null; then
+        # Shizuku can be stopped during late-load and take the launcher with
+        # it.  The timer and UMH work are already queued, so wait a little for
+        # the module to reach Live before failing this run.
+        if wait_ksu_live 15; then
             ok=1
         fi
         break
@@ -371,21 +345,14 @@ if [ "$parked_fail" = 1 ]; then
     exit 1
 fi
 
-if [ "$ok" = 1 ] && grep -q '^kernelsu ' /proc/modules; then
-    ONE_LATE_RC=0
-    if [ "$FLAVOR" = "onesu" ]; then
-        wait_onesu_late_load "$MGR" "$MGR_PID_BEFORE"
-        ONE_LATE_RC=$?
-    fi
+if [ "$ok" = 1 ]; then
     echo "[umh] module live; probing su"
     OUT=$(su_id_probe)
     rc=$?
     echo "su -c id: $OUT"
     if [ "$rc" -eq 0 ] && echo "$OUT" | grep -q 'u:r:ksu:s0'; then
         echo "[umh] su verified"
-        if [ "$FLAVOR" != "onesu" ] || [ "$ONE_LATE_RC" -eq 0 ]; then
-            write_receipt_su || true
-        fi
+        write_receipt_su || true
         result_write done "$MGR"
         exit 0
     fi
@@ -394,8 +361,7 @@ if [ "$ok" = 1 ] && grep -q '^kernelsu ' /proc/modules; then
         OUT=$(su_id_probe)
         rc=$?
         echo "su -c id: $OUT"
-        if [ "$rc" -eq 0 ] && echo "$OUT" | grep -q 'u:r:ksu:s0' && \
-           { [ "$FLAVOR" != "onesu" ] || [ "$ONE_LATE_RC" -eq 0 ]; }; then
+        if [ "$rc" -eq 0 ] && echo "$OUT" | grep -q 'u:r:ksu:s0'; then
             write_receipt_su || true
         fi
     fi

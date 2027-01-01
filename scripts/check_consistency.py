@@ -23,7 +23,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rmg_elf import elf_undef_symbols
 import gen_profiles as gp
-import onesu_module_check as omc
 import rmg_version
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -60,6 +59,7 @@ REBUILD_S26U = ROOT / "scripts" / "rebuild_s26u.sh"
 ANDROID_ENV = ROOT / "scripts" / "android_env.sh"
 BUILD_NATIVE = ROOT / "app" / "native" / "build_native.sh"
 LAUNCHER = ROOT / "app" / "native" / "launcher.c"
+KSU_LIVE_H = ROOT / "app" / "native" / "ksu_live.h"
 SHELL_TESTS = ROOT / "tests" / "shell_flows.sh"
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 KO_PATCH = ROOT / "app" / "native" / "ko_patch.c"
@@ -67,7 +67,6 @@ CVE98260 = ROOT / "app" / "native" / "cve98260.c"
 GEN = ROOT / "scripts" / "gen_profiles.py"
 BUILD_KSU = ROOT / "scripts" / "build_ksu.sh"
 UPDATE_SYMS = ROOT / "scripts" / "update_ko_syms.py"
-ONESU_CHECK = ROOT / "scripts" / "onesu_module_check.py"
 
 errors = []
 oks = 0
@@ -214,7 +213,7 @@ def main():
                  ASSET_DEPLOYER, JOB_CONTROLLER, RUN_HISTORY, DIAGNOSTICS,
                  SHIZUKU_SHELL, STRINGS_JAVA,
                  JOB_SERVICE, RES_VALUES, RES_VALUES_ZH,
-                 GEN, BUILD_KSU, UPDATE_SYMS, ONESU_CHECK,
+                 GEN, BUILD_KSU, UPDATE_SYMS,
                  VERSION_FILE, APP_VERSION_JAVA, SYNC_VERSION, RMG_VERSION,
                  RELEASE_APK, SYNC_APK_SHA, REBUILD_S26U, ANDROID_ENV,
                  BUILD_NATIVE, SHELL_TESTS, CI_WORKFLOW, KO_PATCH, CVE98260,
@@ -240,6 +239,7 @@ def main():
     dgtext = DIAGNOSTICS.read_text(encoding="utf-8")
     shtext = SHIZUKU_SHELL.read_text(encoding="utf-8")
     ltext = LAUNCHER.read_text(encoding="utf-8")
+    htext = KSU_LIVE_H.read_text(encoding="utf-8") if KSU_LIVE_H.is_file() else ""
     ctext = CVE98260.read_text(encoding="utf-8")
     sttext = STRINGS_JAVA.read_text(encoding="utf-8")
     svtext = JOB_SERVICE.read_text(encoding="utf-8")
@@ -273,43 +273,6 @@ def main():
                if not a.get("sha256") or sha256(ASSETS / a["path"]) != a["sha256"]]
     check(not bad_sha, "assets.json records a valid sha256 for every asset",
           "asset sha256 missing or wrong: " + ", ".join(bad_sha))
-
-    # ---- 0. OneSU module version and official certificate ----
-    onesu_targets = []
-    for profile in profiles:
-        exp98260 = profile["exploits"].get("98260")
-        if exp98260 and "onesu" in exp98260.get("ksud", {}):
-            aid = exp98260["ksud"]["onesu"]
-            onesu_targets.append(("ksud", assets[aid]["path"]))
-        exp99491 = profile["exploits"].get("99491")
-        if exp99491 and "onesu" in exp99491.get("modules", {}):
-            aid = exp99491["modules"]["onesu"]
-            onesu_targets.append(("module", assets[aid]["path"]))
-    check(any(k == "module" for k, _ in onesu_targets)
-          and any(k == "ksud" for k, _ in onesu_targets),
-          "profiles reference both OneSU 99491 module and 98260 ksud",
-          "profiles miss OneSU 99491 module or 98260 ksud")
-    seen_onesu = set()
-    for kind, rel in onesu_targets:
-        if (kind, rel) in seen_onesu:
-            continue
-        seen_onesu.add((kind, rel))
-        path = ASSETS / rel
-        label = rel if kind == "module" else rel + " (embedded module)"
-        if not path.is_file():
-            fail("missing OneSU %s: %s" % (kind, rel))
-            continue
-        data = path.read_bytes()
-        ver_issues, cert_issues = (omc.check_ko(data) if kind == "module"
-                                   else omc.check_ksud(data))
-        check(not ver_issues,
-              "OneSU %s reports module version 32778" % label,
-              "OneSU %s version check failed: %s"
-              % (label, "; ".join(ver_issues)))
-        check(not cert_issues,
-              "OneSU %s uses package one.su.kernelsu and official certificate" % label,
-              "OneSU %s certificate check failed: %s"
-              % (label, "; ".join(cert_issues)))
 
     # ---- 0b. Version single source, build wiring and CI ----
     proc = subprocess.run(
@@ -401,15 +364,11 @@ def main():
     expected_names_zh = "、".join(m["name"] for m in managers)
     expected_names_en = ", ".join(m["name"] for m in managers)
 
-    check("one.su.kernelsu" in expected_aliases
-          and "one.su.kernelsu.pr" in expected_aliases,
-          "OneSU Manager packages are in managers.json",
-          "OneSU Manager packages are missing from managers.json")
-    onesu = next((m for m in managers if m["flavor"] == "onesu"), None)
-    check(onesu is not None and onesu["version_name"] == "32778-6"
-          and onesu["version_code"] == 32778,
-          "managers.json OneSU Manager accepts versionName 32778-6 or versionCode 32778",
-          "managers.json OneSU Manager version rule is wrong")
+    check("onesu" not in expected_flavors
+          and all("one.su." not in p for p in expected_aliases)
+          and all("one.su." not in a["path"] for a in assets.values()),
+          "OneSU Manager is removed from managers.json, profiles and assets",
+          "OneSU Manager is still present in managers.json, profiles or assets")
 
     # --- generated Managers.java mirrors managers.json ---
     check("Generated by scripts/gen_profiles.py" in mgrtext
@@ -744,10 +703,9 @@ def main():
     check("profiles/index.json" in mtext and all(r not in mtext for r in releases),
           "AndroidManifest x_kernel_profile refers to the profile index",
           "AndroidManifest hard-codes a kernel release or misses profiles/index.json")
-    check("<package android:name=\"one.su.kernelsu\" />" in mtext
-          and "<package android:name=\"one.su.kernelsu.pr\" />" in mtext,
-          "AndroidManifest queries OneSU Manager packages",
-          "AndroidManifest misses OneSU Manager packages")
+    check("one.su.kernelsu" not in mtext,
+          "AndroidManifest does not query OneSU Manager packages",
+          "AndroidManifest still queries OneSU Manager packages")
 
     # ---- 5b. MainActivity split: shell, deploy, job/log state, resources ----
     check("RemoteProcess" not in jtext and "IRemoteProcess" not in jtext
@@ -826,8 +784,7 @@ def main():
     export_body = java_method_body(jtext, "private void exportLogToSdcard()")
     check("prepareRecoveryReceipt" in start_body
           and "waitForRecoveryReceipt" in start_body
-          and "MODULE_RECOVERY_TIMEOUT_99491_MS = 90_000L" in jtext
-          and "MODULE_RECOVERY_TIMEOUT_ONSU_MS = 75_000L" in jtext
+          and "MODULE_RECOVERY_TIMEOUT_MS = 90_000L" in jtext
           and "MODULE_RECOVERY_POLL_MS = 250L" in jtext
           and "MODULE_RECOVERY_SETTLE_MS" not in jtext
           and "CVE_RECEIPT_FILE" in start_body
@@ -842,15 +799,20 @@ def main():
           and "escape_cgroups" in ltext
           and "/sys/fs/cgroup/cgroup.procs" in ltext
           and "int cve98260_grant_root(void)" in ctext
-          and "kernelsu_live" in ltext
-          and "/proc/modules" in ltext
-          and "action_late_load_done" in ltext
-          and "outer_rc=" in ltext
+          and '#include "ksu_live.h"' in ltext
+          and "ksu_module_live()" in ltext
+          and "/proc/modules" in htext
+          and "action_late_load_done" not in ltext
+          and "outer_rc=" not in ltext
+          and "receipt_ready" not in ltext
+          and "ready_logged" not in ltext
+          and "!receipt_done && ksu_module_live()" in ltext
           and "CVE_RECEIPT_FILE" in rtext
-          and "CVE_98260_FLAVOR" in rtext
           and "write_receipt_su" in rtext
-          and "ONE_LATE_RC" in rtext
-          and "CVE_98260_FLAVOR" in ltext
+          and "CVE_98260_FLAVOR" not in rtext
+          and "ONE_LATE_RC" not in rtext
+          and "CVE_98260_FLAVOR" not in ltext
+          and "wait_onesu_late_load" not in rtext
           and "trap '' HUP PIPE" not in rtext
           and "CVE_APP_PLOG" not in jtext
           and "CVE_APP_PLOG" not in rtext
@@ -873,16 +835,16 @@ def main():
           and "R.string.export_skipped_shizuku" in export_body
           and "static boolean isAvailable()" in shtext
           and '"waitFor: " + err' in shtext,
-          "98260 launcher writes one receipt once after module live and UMH late-load, app polls through the late-load window, and export is skipped neutrally when Shizuku is down",
+          "98260 launcher writes one receipt as soon as module live (without waiting for a UMH outer_rc marker), app polls through the late-load window, and export is skipped neutrally when Shizuku is down",
           "98260 single launcher receipt recovery or neutral export skip is incomplete")
     ksun_timeout_m = re.search(
         r"private static final long MODULE_RECOVERY_TIMEOUT_MS = ([0-9_]+)L;", jtext)
     ksun_timeout_ms = (int(ksun_timeout_m.group(1).replace("_", ""))
                        if ksun_timeout_m else 0)
     check(45_000 <= ksun_timeout_ms <= 120_000
-          and "MODULE_RECOVERY_TIMEOUT_ONSU_MS = 75_000L" in jtext,
-          "98260 KSUN recovery wait covers the 35s KernelSU Next late-load window and receipt write",
-          "98260 recovery timeout is missing or shorter than the KernelSU Next late-load window")
+          and "MODULE_RECOVERY_TIMEOUT_ONSU_MS" not in jtext,
+          "98260 recovery wait covers the 35s KernelSU Next late-load window and receipt write",
+          "98260 recovery timeout is missing, too short or still has the OneSU branch")
     check_status_body = java_method_body(jtext, "private void checkRootStatus()")
     reconcile_body = java_method_body(jtext, "private void reconcileRecoveryResult()")
     recovery_issues = []
@@ -939,8 +901,12 @@ def main():
         launcher_issues.append("launcher GRANT_ROOT is not retried until root")
     if "root cgroup_escape=%d" not in ltext or "escape_cgroups()" not in ltext:
         launcher_issues.append("launcher escapes the Shizuku cgroup after GRANT_ROOT")
-    if "live_logged ? 60000 : 12000" not in ltext:
+    if "(live_logged || child_status == 0) ? 60000 : 12000" not in ltext:
         launcher_issues.append("launcher does not keep waiting for the receipt after the payload child exits")
+    if ('#include "ksu_live.h"' not in ltext
+            or 'sscanf(line, "kernelsu %*s %*s %*s %15s", state)' not in htext
+            or '!strcmp(state, "Live")' not in htext):
+        launcher_issues.append("launcher does not share the /proc/modules Live check")
     if ("receipt_direct_failed" not in ltext
             or "wr = write_app_receipt(receipt, pkg);" not in ltext
             or "if (!child_done)\n                    return 0;" in ltext):
@@ -954,8 +920,18 @@ def main():
             or "setresuid(receipt_su_uid, receipt_su_uid, receipt_su_uid)" not in ltext):
         launcher_issues.append("launcher does not run one bounded external/internal/su receipt attempt per retry period")
     check(not launcher_issues,
-          "98260 launcher polls fast, retries GRANT_ROOT/cgroup escape, and waits long enough for the late-load receipt",
+          "98260 launcher polls fast, retries GRANT_ROOT/cgroup escape, and writes the receipt once the module is live",
           "98260 launcher recovery issues: " + "; ".join(launcher_issues))
+    check("ksu_module_live" in sctext and "wait_ksu_live" in sctext
+          and "Live( |$)" in sctext
+          and ". \"$D/shell_common.sh\"" in rtext
+          and ". \"$D/shell_common.sh\"" in (ASSETS / "root_stage.sh").read_text(encoding="utf-8")
+          and "ksu_module_live" in rtext
+          and "grep -q '^kernelsu '" not in rtext
+          and "proof_seen" not in rtext
+          and "wait_ksu_live 30" not in rtext,
+          "98260 and root_stage use the shared Live helper; run.sh uses Live as the only success condition",
+          "run.sh/root_stage still parse /proc/modules separately or treat Loading as loaded")
     deploy_op = java_method_body(adtext, "static void deploy(Context context,")
     deploy_timeout_m = re.search(
         r"private static final long DEPLOY_TIMEOUT_MS = ([0-9_]+)L;", adtext)
@@ -1031,18 +1007,15 @@ def main():
           "shell_common.sh is deployed and sourced by both runners",
           "shell_common.sh is not deployed/sourced by both runners")
     check(all(fn in sctext for fn in ("result_init()", "result_write()",
-                                      "first_pid_of()", "wait_onesu_late_load()",
+                                      "ksu_module_live()", "wait_ksu_live()",
                                       "wait_pid_exit()"))
           and 'echo "result=$1"' in sctext and 'echo "manager=$2"' in sctext
           and "result_init" in rtext and "result_write" in rtext
-          and "result_init" in r91 and "result_write" in r91,
+          and "result_init" in r91 and "result_write" in r91
+          and "wait_onesu_late_load" not in sctext
+          and "first_pid_of" not in sctext,
           "run.sh and run_99491.sh write key=value result files through shell_common.sh",
-          "shared result helpers are missing from shell_common.sh or the runners")
-    check("wait_onesu_late_load()" in sctext
-          and "wait_onesu_late_load()" not in rtext
-          and 'wait_onesu_late_load "$MGR" "$MGR_PID_BEFORE"' in rtext,
-          "OneSU late-load wait lives in the shared helper and run.sh calls it",
-          "OneSU late-load wait is not shared or not called correctly")
+          "shared result/Live helpers are missing from shell_common.sh or still include OneSU")
     check("wait_pid_exit()" in sctext and 'wait_pid_exit "$launcher_pid" 5' in rtext,
           "run.sh uses the shared bounded launcher-exit wait",
           "run.sh does not use the shared launcher-exit wait")
@@ -1067,8 +1040,8 @@ def main():
     shell_test_markers = ("missing_profile_env", "unsupported_kernel",
                           "unsupported_manager_version", "parked_zombie",
                           "payload failed and parked before loading kernelsu",
-                          "result=parked", "wait_onesu_late_load",
-                          "OneSU late-load complete", "reboot_required",
+                          "result=parked", "loading module is not done",
+                          "loading to live completion", "reboot_required",
                           "rmg-umh-holder")
     missing_shell_tests = [m for m in shell_test_markers
                            if m not in shell_test_text]
@@ -1076,12 +1049,6 @@ def main():
           "shell flow tests cover profile, kernel, manager, parked marker, "
           "payload parking, late-load and reboot branches",
           "shell flow tests miss: " + ", ".join(missing_shell_tests))
-    check("first_pid_of()" in sctext and sctext.count("pidof") == 1
-          and "pidof" not in rtext
-          and 'MGR_PID_BEFORE=$(first_pid_of "$MGR")' in rtext
-          and '_wol_now=$(first_pid_of "$_wol_mgr")' in sctext,
-          "manager pid lookup is shared by run.sh and the OneSU late-load wait",
-          "duplicate or missing manager pid lookup in run.sh/shell_common.sh")
     marker_issues = []
     # run.sh keeps one manager= line in run-meta.log (file, not stdout).
     meta_mgr = len(re.findall(r'(?m)^\s*echo "manager=\$MGR"\s*$', rtext))
@@ -1106,7 +1073,7 @@ def main():
           and "PARKED=1" not in zh_xml,
           "MainActivity reads outcome/manager from result.env and never shows PARKED=1",
           "MainActivity misses result.env or shows PARKED=1")
-    check("flush_payload_log" in rtext and "proof_seen" in rtext
+    check("flush_payload_log" in rtext
           and "park_seen" in rtext and "last_snap" in rtext
           and "new_output" in rtext and "sleep 2" in rtext,
           "run.sh reads only new payload output, snapshots on change/interval and backs off polling",
@@ -1116,14 +1083,14 @@ def main():
           and "Managers.versionMatches(flavor, mv, pi.getLongVersionCode())" in jtext
           and 'manager_version_ok "$FLAVOR" "$MV" "${MGR_VC:-}"' in rtext
           and 'manager_version_ok "$flavor" "$mv" "${vc:-}"' in r91,
-          "OneSU versionName/versionCode rule runs through Managers.versionMatches and manager_version_ok",
-          "generated OneSU version rule is not used by the app and both scripts")
+          "manager versionName/versionCode rule runs through Managers.versionMatches and manager_version_ok",
+          "generated manager version rule is not used by the app and both scripts")
 
     notice_text = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-    check((ROOT / "licenses" / "OneSU-Manager-GPL-3.0.txt").is_file()
-          and "OneSU-Manager" in notice_text and "GPL-3.0" in notice_text,
-          "OneSU-Manager notice and GPL-3.0 license text are present",
-          "OneSU-Manager notice or GPL-3.0 license text is missing")
+    check("OneSU" not in notice_text
+          and not (ROOT / "licenses" / "OneSU-Manager-GPL-3.0.txt").exists(),
+          "OneSU-Manager notice and GPL-3.0 license text are removed",
+          "OneSU-Manager notice or license text is still present")
 
     # ---- 6. Shell profile loader and scripts ----
     env_keys = set()
@@ -1219,15 +1186,41 @@ def main():
                                         "gen_profiles.py")),
           "build_ksu.sh uses profiles/assets.json",
           "build_ksu.sh not updated for profiles/assets.json")
-    check("onesu_module_check.py" in build_text
-          and all(s in build_text for s in (
-              "ONESU_PACKAGE=\"one.su.kernelsu\"",
-              "ONESU_CERT_SIZE=\"0x358\"",
-              "ONESU_CERT_HASH=\"bc0cca2c7592bccf4d6f1a382844160d2ad9e8c3eeda4090b50bdbeba0e52abc\"",
-              "ONESU_GIT_VERSION=\"2778\"",
-              "KSU_GIT_VERSION_VALID=1")),
-          "build_ksu.sh enforces OneSU version 32778 and official certificate",
-          "build_ksu.sh misses OneSU version/certificate enforcement")
+    check("describe --tags --abbrev=0" in build_text
+          and "KSU_GIT_TAG" in build_text
+          and "KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=\"$SRC_GIT_VERSION\"" in build_text
+          and "cargo build --release --locked --target aarch64-linux-android -p ksud" in build_text,
+          "build_ksu.sh passes KSU_GIT_VERSION/KSU_GIT_TAG and builds ksud with -p ksud",
+          "build_ksu.sh misses KSU_GIT_TAG or -p ksud")
+    check("onesu" not in build_text.lower()
+          and "KSU_PACKAGE_NAME" not in build_text
+          and "KSU_GIT_VERSION_VALID=1" in build_text,
+          "build_ksu.sh no longer has OneSU-only build branches",
+          "build_ksu.sh still contains OneSU branch code")
+    ksun_patch = ROOT / "poc" / "99491" / "patches" / "KernelSU-Next-v3.5.0-samsung-kdp-rkp-defex.patch"
+    ksun_patch_text = ksun_patch.read_text(encoding="utf-8") if ksun_patch.is_file() else ""
+    ksun_module = ASSETS / "99491_module_ksun.ko"
+    check(all(s in ksun_patch_text for s in (
+              "sel_hide_route_setxattr", "sel_hide_setxattr_tramp",
+              "sel_hide_setxattr_kprobe", "sel_hide_route_sidtab_read",
+              "sel_hide_sidtab_read_tramp", "sel_hide_sidtab_read_kprobe",
+              "selinux_hide: enable failed: context_write hook err: %d",
+              "selinux_hide: enable failed: access_write hook err: %d",
+              "selinux_hide: enable failed: sidtab_read hook err: %d",
+              "selinux_hide: enable failed: setprocattr hook err: %d",
+              "selinux_hide: enable failed: setxattr hook err: %d",
+              "selinux_hide: enable failed: setxattr_init hook err: %d",
+              "selinux_hide: enable failed: sel_open_handle_status hook err: %d",
+              "selinux_hide: enable failed: write_op symbol not found",
+              "sel_hide_route_slot(&sel_hide_sidtab_read_kprobe",
+              "static bool sel_hide_unregister_probe",
+              "kp->flags &= ~KPROBE_FLAG_DISABLED"))
+          and ksun_module.is_file()
+          and b"selinux_hide: setxattr: kprobe route active" in ksun_module.read_bytes()
+          and b"selinux_hide: %s: kprobe route active" in ksun_module.read_bytes()
+          and b"selinux_hide: enable failed: setxattr hook err: %d" in ksun_module.read_bytes(),
+          "KernelSU-Next v3.5.0 selinux_hide falls back to kprobe and reports the failing hook error",
+          "KernelSU-Next v3.5.0 patch or module lacks a fallback or actual hook error log")
     usyms_text = UPDATE_SYMS.read_text(encoding="utf-8")
     check("gen_profiles" in usyms_text and "ko_syms_asset" in usyms_text
           and "symbols_path_for" in usyms_text
@@ -1302,9 +1295,9 @@ def main():
                   and "write_app_receipt" in etext
                   and etext.count("write_app_receipt();") == 2
                   and "APP_PROOF \"CVE99491_APP_ROOT_PROOF\"" in etext
-                  and "late-load restart observed" in etext
-                  and "LATE_LOAD_WAIT_MS 45000L" in etext
-                  and "/proc/%s/cmdline" in etext
+                  and "wait_late_load_complete" not in etext
+                  and "manager_pid" not in etext
+                  and "one.su.kernelsu" not in etext
                   and "elog(" in etext
                   and "elog_reset" in etext
                   and "/root.endgame.log" in etext
@@ -1312,9 +1305,13 @@ def main():
                   and "cgroup escape writes" in etext
                   and etext.count("parent_take_root()") >= 2
                   and "cleanup runs without su" in etext
-                  and "su_cmd_timeout(\"id -u\"" in etext,
-                  "endgame_s26u.c queries profile tables, writes the 99491 receipt and caps late-load wait",
-                  "endgame_s26u.c misses profile tables, receipt write or late-load cap")
+                  and "su_cmd_timeout(\"id -u\"" in etext
+                  and '#include "ksu_live.h"' in etext
+                  and "ksu_module_live()" in etext
+                  and 'sscanf(line, "kernelsu %*s %*s %*s %15s", state)' in htext
+                  and '!strcmp(state, "Live")' in htext,
+                  "endgame_s26u.c queries profile tables, writes the 99491 receipt and shares Live check",
+                  "endgame_s26u.c misses profile tables, receipt write or shared Live check")
             allow_pos = etext.find("cve99491_profile_allows_module")
             load_pos = etext.find("SYS_finit_module")
             check(allow_pos >= 0 and load_pos >= 0 and allow_pos < load_pos,
