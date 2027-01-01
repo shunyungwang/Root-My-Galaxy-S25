@@ -129,13 +129,10 @@ message instead of a failure line. An earlier build was device-tested
 with KernelSU v3.3.2 on both exploits (CVE-2026-98260 and CVE-2026-99491).
 On 2026-12-25, first-run success on SM-S9380 was observed with KernelSU Next
 v3.4.2 for CVE-2026-98260 and CVE-2026-99491 (using earlier builds of the same
-changes). The KernelSU Next v3.5.0 module and `ksud` in this build are new and
-have not been tested on a real device yet. OneSU Manager support was removed
-in this build. The fixes above (including the KernelSU v3.3.2
-`selinux_inode_setxattr` kprobe fallback), the removal of KernelSU v3.3.1,
-BakaSU / ReSukiSU and OneSU Manager support, the rebuilt 99491 binary after
-its source cleanup, and the other 99491 manager pairs have not been tested on
-a real device yet.
+changes). This build was device-tested on 2027-01-01 on SM-S9380 with KernelSU Next v3.5.0:
+CVE-2026-98260 and CVE-2026-99491 work normally. OneSU Manager support was removed
+in this build. KernelSU v3.3.2, the "Hide SELinux modifications" toggle, and the
+other 99491 manager pairs have not been tested on a real device for this build.
 
 ## Usage
 

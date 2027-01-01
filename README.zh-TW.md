@@ -99,11 +99,10 @@ Enforcing SELinux。KernelSU v3.3.2 與 KernelSU-Next v3.5.0 的 Samsung 模組�
 App 最多等 90 秒收據，並每 250ms 輪詢內外兩個收據位置，任一出現就立即完成並開啟管理器，沒有固定 15 秒穩定期；若 Shizuku 在 late-load 期間終止且沒有收據，該次執行記為未確認而非錯誤，`run.sh` 回報失敗但 root probe 確認成功時仍會完成，之後 root 狀態檢查也會把同一次開機的未確認或 98260 失敗結果更新為完成。Shizuku 未執行時，日誌匯出會以中性訊息略過，不再顯示失敗。
 較早版本曾以 KernelSU v3.3.2 在實機測試 CVE-2026-98260 和 CVE-2026-99491 兩個漏洞。
 2026-12-25 在 SM-S9380 上以 KernelSU Next v3.4.2 第一次執行成功測試兩個漏洞
-（98260 使用本 APK，99491 使用整理前的較早建置）。本建置新增的 KernelSU Next
-v3.5.0 模組與 `ksud` 尚未實機驗證。本建置已移除 OneSU Manager 支援。上述修正
-（含 KernelSU v3.3.2 的 `selinux_inode_setxattr` kprobe 備援）、移除
-KernelSU v3.3.1、BakaSU／ReSukiSU 與 OneSU Manager 支援、99491 原始碼整理後
-重建的二進位，以及其他 99491 管理器配對尚未實機驗證。
+（98260 使用本 APK，99491 使用整理前的較早建置）。本建置已於 2027-01-01 在
+SM-S9380 搭配 KernelSU Next v3.5.0 實機測試：CVE-2026-98260 和 CVE-2026-99491 可正常使用。
+本建置已移除 OneSU Manager 支援。KernelSU v3.3.2、隱藏 SELinux 修改開關，
+以及其他 99491 管理器配對尚未實機測試。
 
 ## 使用方式
 

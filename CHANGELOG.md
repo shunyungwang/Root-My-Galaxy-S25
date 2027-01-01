@@ -69,8 +69,10 @@ fixes (app 2.2.0 / `versionCode` 7).
   and need a second tap.
 - **Version bump**: app 2.1.3 to 2.2.0 (`versionCode` 6 to 7); release
   artifact renamed to `RootMyGalaxy-S25-v2.2.0.apk`.
-- Not device-tested yet for KernelSU Next v3.5.0, the v2.2.0 changes, or
-the v2.2.0 APK.
+- Device-tested on 2027-01-01 on SM-S9380 with KernelSU Next v3.5.0: CVE-2026-98260
+  and CVE-2026-99491 work normally. KernelSU v3.3.2, the "Hide SELinux
+  modifications" toggle, and other manager pairs remain not tested on a
+  real device for this build.
 
 ## v2.1.3
 
